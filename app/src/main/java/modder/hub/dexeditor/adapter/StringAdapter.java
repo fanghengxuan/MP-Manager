@@ -41,103 +41,182 @@
 
     import java.util.ArrayList;
     import java.util.LinkedHashMap;
+    import java.util.LinkedHashSet;
     import java.util.List;
+    import java.util.Locale;
     import java.util.Map;
+    import java.util.Set;
+    import java.util.regex.Pattern;
 
     import io.github.abdurazaaqmohammed.MPManager.R;
+    import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
 
     /*
      * Author - @developer-krushna
      * This class is responsible for listing strings extracted from dex files.
      * It now also supports:
-     *  - live filtering (search within the list of strings)
-     *  - highlighting strings that have a pending (unsaved) edit made by the user
+     *  - MT-Manager-style two-column rows: original on the left, the pending
+     *    translation on the right (green while unapplied, dash when untranslated)
+     *  - a modification counter callback so the toolbar can show "x/y"
+     *  - live filtering with a full FilterSpec (query, translated scope,
+     *    exclude/match-case/regex/exactly-match)
+     *  - multi-select mode (long-press to enter, tap to toggle)
      */
     public class StringAdapter extends RecyclerView.Adapter<StringAdapter.ViewHolder> {
 
         private static final int COLOR_MODIFIED = 0xFF2E7D32; // green
         private final int COLOR_NORMAL;
+        private final int COLOR_HINT;
+
+        /** Filter options shared by translation mode's Filter dialog. */
+        public static class FilterSpec {
+            public String query = "";
+            public int status;      // 0 = all, 1 = translated, 2 = untranslated
+            public boolean exclude; // invert the query match
+            public boolean matchCase;
+            public boolean regex;
+            public boolean exact;
+            public boolean active;  // whether any filter is currently applied
+        }
 
         // Full, unfiltered dataset - kept as a reference to the activity's backing list
         private final List<String> allStrings;
         // Subset currently shown (equals allStrings when no filter is active)
         private List<String> displayedStrings;
-        // original string -> pending new value (not yet applied to the dex classes)
+        // original string -> pending translation (not yet applied)
         private final Map<String, String> modifiedStrings = new LinkedHashMap<>();
+        // original string -> already existing translation loaded from target resource/config
+        private final Map<String, String> baselineTranslations = new LinkedHashMap<>();
+        private boolean countEmptyAsTranslated = true;
 
         private final OnStringClickListener listener;
+        private OnStringLongClickListener longClickListener;
         private String currentFilter = null;
+        private FilterSpec currentSpec = null;
+        private boolean untranslatedOnly;
+        private OnModifiedCountChangedListener modifiedCountListener;
+
+        // multi-select state
+        private boolean selectionMode;
+        private final Set<String> selected = new LinkedHashSet<>();
+        private int selectionHighlightColor = 0x66323232;
+        private OnSelectionChangedListener selectionListener;
 
         public interface OnStringClickListener {
             void onStringClick(String text);
         }
 
+        public interface OnStringLongClickListener {
+            void onStringLongClick(String text);
+        }
+
+        public interface OnModifiedCountChangedListener {
+            void onModifiedCountChanged(int modified, int total);
+        }
+
+        public interface OnSelectionChangedListener {
+            void onSelectionChanged(boolean selectionMode, int selectedCount);
+        }
+
         public StringAdapter(List<String> strings, OnStringClickListener listener, int color) {
+            this(strings, listener, color, 0xFF9E9E9E);
+        }
+
+        public StringAdapter(List<String> strings, OnStringClickListener listener, int color, int hintColor) {
             this.allStrings = strings;
             this.displayedStrings = strings;
             this.listener = listener;
             COLOR_NORMAL = color;
+            COLOR_HINT = hintColor;
         }
 
-        @NonNull
-        @Override
-        public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.string_item, parent, false);
-            return new ViewHolder(view);
+        public void setModifiedCountListener(OnModifiedCountChangedListener listener) {
+            this.modifiedCountListener = listener;
         }
 
-        @Override
-        public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-            final String original = displayedStrings.get(position);
-            final boolean isModified = modifiedStrings.containsKey(original);
-            final String displayText = isModified ? modifiedStrings.get(original) : original;
-
-            holder.stringText.setText(displayText);
-            holder.stringText.setTextColor(isModified ? COLOR_MODIFIED : COLOR_NORMAL);
-
-            holder.itemView.setOnClickListener(v -> {
-                if (listener != null) listener.onStringClick(original);
-            });
+        public void setSelectionListener(OnSelectionChangedListener listener) {
+            this.selectionListener = listener;
         }
 
-        @Override
-        public int getItemCount() {
-            return displayedStrings.size();
+        public void setLongClickListener(OnStringLongClickListener listener) {
+            this.longClickListener = listener;
         }
 
-        /**
-         * Re-applies the current dataset/filter. Call this after the backing list content
-         * has changed (e.g. after a reload) if the list reference itself was swapped.
-         */
-        public void refresh() {
-            applyFilter(currentFilter);
+        public void setSelectionHighlightColor(int color) {
+            this.selectionHighlightColor = color;
         }
 
-        /** Filters the visible list by substring match (case-insensitive). Pass null/empty to clear. */
-        public void setFilter(String query) {
-            currentFilter = (query == null || query.trim().isEmpty()) ? null : query.trim();
-            applyFilter(currentFilter);
+        /** Sets pre-existing translations (e.g. from an existing ARSC locale) without
+         *  marking them dirty in {@link #getModifiedStrings()}. */
+        public void setBaselineTranslations(Map<String, String> map) {
+            baselineTranslations.clear();
+            if (map != null) baselineTranslations.putAll(map);
+            applyCurrentFilter();
         }
 
-        public String getCurrentFilter() {
-            return currentFilter;
+        /** Sets whether an empty string pending value counts as translated (false when editing ARSC configs). */
+        public void setCountEmptyAsTranslated(boolean allowEmpty) {
+            this.countEmptyAsTranslated = allowEmpty;
+            applyCurrentFilter();
         }
 
-        private void applyFilter(String query) {
-            if (query == null) {
-                displayedStrings = allStrings;
+        /** Preloads translations (e.g. from a dictionary) as pending edits. */
+        public void loadTranslations(Map<String, String> map) {
+            modifiedStrings.clear();
+            if (map != null) modifiedStrings.putAll(map);
+            applyCurrentFilter();
+        }
+
+        /** Records a translation for a string, keeping it even when identical
+         *  to the original (translation-mode semantics: the counter counts
+         *  recorded translations). */
+        public void setTranslation(String original, String translation) {
+            if (translation == null) {
+                modifiedStrings.remove(original);
             } else {
-                String lower = query.toLowerCase();
-                List<String> filtered = new ArrayList<>();
-                for (String s : allStrings) {
-                    if (s != null && s.toLowerCase().contains(lower)) filtered.add(s);
-                }
-                displayedStrings = filtered;
+                modifiedStrings.put(original, translation);
             }
-            notifyDataSetChanged();
+            if ((currentSpec != null && currentSpec.status != 0) || untranslatedOnly) {
+                applyCurrentFilter();
+            } else {
+                notifyDataSetChanged();
+                notifyCountChanged();
+            }
         }
 
-        /** Marks (or unmarks, if newValue equals original) a string as having a pending edit. */
+        /** Batch-applies multiple non-null translations in a single adapter pass. */
+        public void applyTranslations(Map<String, String> updates) {
+            if (updates == null || updates.isEmpty()) return;
+            for (Map.Entry<String, String> entry : updates.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    modifiedStrings.put(entry.getKey(), entry.getValue());
+                }
+            }
+            if ((currentSpec != null && currentSpec.status != 0) || untranslatedOnly) {
+                applyCurrentFilter();
+            } else {
+                notifyDataSetChanged();
+                notifyCountChanged();
+            }
+        }
+
+        public boolean hasTranslation(String original) {
+            if (modifiedStrings.containsKey(original)) {
+                String v = modifiedStrings.get(original);
+                return v != null && (countEmptyAsTranslated || !v.isEmpty());
+            }
+            String base = baselineTranslations.get(original);
+            return base != null && !base.isEmpty();
+        }
+
+        /** Clears pending edits without removing pre-existing baseline translations. */
+        public void clearStaged() {
+            modifiedStrings.clear();
+            applyCurrentFilter();
+        }
+
+        /** Marks a pending edit, removing the entry when the value matches the
+         *  original (Dex Editor Plus strings-tab semantics). */
         public void markModified(String original, String newValue) {
             if (newValue == null || newValue.equals(original)) {
                 modifiedStrings.remove(original);
@@ -145,12 +224,27 @@
                 modifiedStrings.put(original, newValue);
             }
             notifyDataSetChanged();
+            notifyCountChanged();
         }
 
-        /** Returns the pending edited value for a string, or the original if there is none. */
+        /** Returns the pending or pre-existing value for a string, or the original if none. */
         public String getPendingValue(String original) {
-            String v = modifiedStrings.get(original);
-            return v != null ? v : original;
+            if (modifiedStrings.containsKey(original)) {
+                return modifiedStrings.get(original);
+            }
+            String base = baselineTranslations.get(original);
+            return base != null ? base : original;
+        }
+
+        public String getDisplayedItem(int position) {
+            if (displayedStrings == null || position < 0 || position >= displayedStrings.size()) {
+                return null;
+            }
+            return displayedStrings.get(position);
+        }
+
+        public int displayedIndexOf(String original) {
+            return displayedStrings == null || original == null ? -1 : displayedStrings.indexOf(original);
         }
 
         public boolean hasModifications() {
@@ -162,17 +256,273 @@
             return modifiedStrings;
         }
 
+        public Map<String, String> getBaselineTranslations() {
+            return baselineTranslations;
+        }
+
         public void clearModifications() {
             modifiedStrings.clear();
+            applyCurrentFilter();
+        }
+
+        // ------------------------------------------------------------------
+        // selection (multi-select) mode
+        // ------------------------------------------------------------------
+
+        public boolean isSelectionMode() {
+            return selectionMode;
+        }
+
+        public Set<String> getSelected() {
+            return selected;
+        }
+
+        public void enterSelectionMode(String first) {
+            selectionMode = true;
+            selected.clear();
+            if (first != null) selected.add(first);
             notifyDataSetChanged();
+            notifySelectionChanged();
+        }
+
+        public void exitSelectionMode() {
+            selectionMode = false;
+            selected.clear();
+            notifyDataSetChanged();
+            notifySelectionChanged();
+        }
+
+        public void toggleSelected(String original) {
+            if (selected.contains(original)) {
+                selected.remove(original);
+                if (selected.isEmpty()) {
+                    exitSelectionMode();
+                    return;
+                }
+            } else {
+                selected.add(original);
+            }
+            notifyDataSetChanged();
+            notifySelectionChanged();
+        }
+
+        public void selectAll() {
+            selectionMode = true;
+            selected.clear();
+            if (displayedStrings != null) selected.addAll(displayedStrings);
+            notifyDataSetChanged();
+            notifySelectionChanged();
+        }
+
+        public void invertSelection() {
+            if (!selectionMode) {
+                enterSelectionMode(null);
+            }
+            Set<String> inverted = new LinkedHashSet<>();
+            if (displayedStrings != null) {
+                for (String s : displayedStrings) {
+                    if (!selected.contains(s)) inverted.add(s);
+                }
+            }
+            selected.clear();
+            selected.addAll(inverted);
+            if (selected.isEmpty()) {
+                exitSelectionMode();
+                return;
+            }
+            notifyDataSetChanged();
+            notifySelectionChanged();
+        }
+
+        public void clearSelection() {
+            selected.clear();
+            if (selectionMode) exitSelectionMode();
+        }
+
+        private void notifySelectionChanged() {
+            if (selectionListener != null) {
+                selectionListener.onSelectionChanged(selectionMode, selected.size());
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // filtering
+        // ------------------------------------------------------------------
+
+        /**
+         * Re-applies the current dataset/filter. Call this after the backing list content
+         * has changed (e.g. after a reload) if the list reference itself was swapped.
+         */
+        public void refresh() {
+            applyCurrentFilter();
+        }
+
+        /** Simple query-only filter (Dex Editor Plus strings-tab compatibility). */
+        public void setFilter(String query) {
+            FilterSpec spec = new FilterSpec();
+            spec.query = query == null ? "" : query;
+            spec.active = query != null && !query.isEmpty();
+            currentSpec = spec;
+            applyCurrentFilter();
+        }
+
+        /** Full filter (translation mode Filter dialog). */
+        public void applyFilter(FilterSpec spec) {
+            currentSpec = spec;
+            applyCurrentFilter();
+        }
+
+        public FilterSpec getCurrentSpec() {
+            FilterSpec out = currentSpec != null ? currentSpec : new FilterSpec();
+            out.query = currentFilter != null ? currentFilter : (currentSpec != null ? currentSpec.query : "");
+            return out;
+        }
+
+        public String getCurrentFilter() {
+            return currentFilter;
+        }
+
+        /** Legacy untranslated-only quick toggle (bottom bar no5). */
+        public void setUntranslatedOnly(boolean only) {
+            FilterSpec spec = currentSpec != null ? currentSpec : new FilterSpec();
+            spec.status = only ? 2 : 0;
+            spec.active = only || (spec.query != null && !spec.query.isEmpty());
+            currentSpec = spec;
+            applyCurrentFilter();
+        }
+
+        private void applyCurrentFilter() {
+            FilterSpec spec = currentSpec;
+            currentFilter = spec != null && spec.active ? spec.query : null;
+            List<String> filtered = new ArrayList<>();
+            Pattern regex = null;
+            if (spec != null && spec.regex && spec.query != null && !spec.query.isEmpty()) {
+                try {
+                    regex = Pattern.compile(spec.query,
+                            spec.matchCase ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+                } catch (Exception ignored) {
+                    regex = null;
+                }
+            }
+            for (String s : allStrings) {
+                if (s == null) continue;
+                if (spec != null) {
+                    boolean translated = hasTranslation(s);
+                    if (spec.status == 1 && !translated) continue;
+                    if (spec.status == 2 && translated) continue;
+                    boolean match = true;
+                    if (spec.query != null && !spec.query.isEmpty()) {
+                        if (spec.exact) {
+                            match = spec.matchCase ? s.equals(spec.query)
+                                    : s.equalsIgnoreCase(spec.query);
+                        } else if (regex != null) {
+                            match = regex.matcher(s).find();
+                        } else {
+                            match = spec.matchCase ? s.contains(spec.query)
+                                    : s.toLowerCase(Locale.ROOT).contains(spec.query.toLowerCase(Locale.ROOT));
+                        }
+                        if (spec.exclude) match = !match;
+                    }
+                    if (!match) continue;
+                } else if (untranslatedOnly && hasTranslation(s)) {
+                    continue;
+                }
+                filtered.add(s);
+            }
+            displayedStrings = filtered;
+            if (selectionMode && !selected.isEmpty()) {
+                int before = selected.size();
+                selected.retainAll(filtered);
+                if (selected.isEmpty()) {
+                    exitSelectionMode();
+                    notifyCountChanged();
+                    return;
+                }
+                if (selected.size() != before) {
+                    notifySelectionChanged();
+                }
+            }
+            notifyDataSetChanged();
+            notifyCountChanged();
+        }
+
+        public int getTranslatedCount() {
+            if (baselineTranslations.isEmpty() && countEmptyAsTranslated) {
+                return modifiedStrings.size();
+            }
+            int count = 0;
+            for (String s : allStrings) {
+                if (s != null && hasTranslation(s)) count++;
+            }
+            return count;
+        }
+
+        private void notifyCountChanged() {
+            if (modifiedCountListener != null) {
+                modifiedCountListener.onModifiedCountChanged(getTranslatedCount(), allStrings.size());
+            }
+        }
+
+        @NonNull
+        @Override
+        public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_string_translation, parent, false);
+            return new ViewHolder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+            final String original = displayedStrings.get(position);
+            final boolean hasPending = modifiedStrings.containsKey(original);
+            final String pending = hasPending ? modifiedStrings.get(original) : baselineTranslations.get(original);
+
+            holder.original.setText(original);
+            if (pending != null && (!pending.isEmpty() || (hasPending && countEmptyAsTranslated))) {
+                holder.translation.setText(pending);
+                holder.translation.setTextColor(hasPending ? COLOR_MODIFIED : COLOR_NORMAL);
+            } else {
+                holder.translation.setText("—");
+                holder.translation.setTextColor(COLOR_HINT);
+            }
+
+            if (selectionMode) {
+                holder.itemView.setBackgroundColor(selected.contains(original)
+                        ? selectionHighlightColor : 0x00000000);
+            } else {
+                holder.itemView.setBackgroundColor(0x00000000);
+            }
+
+            holder.itemView.setOnClickListener(v -> {
+                if (selectionMode) {
+                    Haptics.perform(v, Haptics.Event.SELECTION);
+                    toggleSelected(original);
+                } else if (listener != null) {
+                    listener.onStringClick(original);
+                }
+            });
+            holder.itemView.setOnLongClickListener(v -> {
+                if (longClickListener != null) {
+                    Haptics.perform(v, Haptics.Event.LONG_PRESS);
+                    longClickListener.onStringLongClick(original);
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return displayedStrings == null ? 0 : displayedStrings.size();
         }
 
         static class ViewHolder extends RecyclerView.ViewHolder {
-            final TextView stringText;
+            final TextView original;
+            final TextView translation;
 
             ViewHolder(View itemView) {
                 super(itemView);
-                stringText = itemView.findViewById(R.id.string_text);
+                original = itemView.findViewById(R.id.string_original);
+                translation = itemView.findViewById(R.id.string_translation);
             }
         }
     }

@@ -1,9 +1,26 @@
 package io.github.abdurazaaqmohammed.domain.files;
 
+import android.content.Context;
+
+import io.github.abdurazaaqmohammed.feature.files.network.RemoteFile;
+import io.github.abdurazaaqmohammed.feature.ftp.FTPFileWrapper;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+
+import io.github.abdurazaaqmohammed.util.io.FileUtils;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
+
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import io.github.abdurazaaqmohammed.data.prefs.DirSizeCache;
 
 /**
  * Pure file-listing sort logic extracted from MainActivity.
@@ -119,10 +136,13 @@ public final class FileSorting {
         // the walk; only never-measured or changed folders are walked, in
         // parallel, before the actual sort.
         if (needSizes) {
-            List<File> dirsToSize = new java.util.ArrayList<>();
+            List<File> dirsToSize = new ArrayList<>();
             for (int i = 0; i < n; i++) {
-                if (dirs[i]) {
-                    Long cached = io.github.abdurazaaqmohammed.data.prefs.DirSizeCache.peek(files[i]);
+                if (files[i] instanceof RemoteFile
+                        || files[i] instanceof FTPFileWrapper) {
+                    sizes[i] = dirs[i] ? 0 : files[i].length(); // No recursive network walks or fake local-path stats.
+                } else if (dirs[i]) {
+                    Long cached = DirSizeCache.peek(files[i]);
                     if (cached != null) {
                         sizes[i] = cached;
                         continue;
@@ -130,7 +150,7 @@ public final class FileSorting {
                     Long memory = DIR_SIZE_CACHE.get(pathOf(files[i]));
                     if (memory != null) {
                         sizes[i] = memory;
-                        io.github.abdurazaaqmohammed.data.prefs.DirSizeCache.record(files[i], memory);
+                        DirSizeCache.record(files[i], memory);
                         continue;
                     }
                     dirsToSize.add(files[i]);
@@ -143,9 +163,10 @@ public final class FileSorting {
             }
             computeSizesParallel(dirsToSize);
             for (int i = 0; i < n; i++) {
-                if (dirs[i]) sizes[i] = dirSize(files[i]);
+                if (dirs[i] && !(files[i] instanceof RemoteFile)
+                        && !(files[i] instanceof FTPFileWrapper)) sizes[i] = dirSize(files[i]);
             }
-            if (!dirsToSize.isEmpty()) io.github.abdurazaaqmohammed.data.prefs.DirSizeCache.scheduleSave();
+            if (!dirsToSize.isEmpty()) DirSizeCache.scheduleSave();
         }
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) order[i] = i;
@@ -156,9 +177,11 @@ public final class FileSorting {
             switch (sortBy) {
                 case SORT_SIZE:
                     result = Long.compare(sizes[ia], sizes[ib]);
+                    if (result == 0) result = compareNaturalIgnoreCase(names[ia], names[ib]);
                     break;
                 case SORT_DATE:
                     result = Long.compare(times[ia], times[ib]);
+                    if (result == 0) result = compareNaturalIgnoreCase(names[ia], names[ib]);
                     break;
                 case SORT_TYPE:
                     result = exts[ia].compareToIgnoreCase(exts[ib]);
@@ -177,23 +200,81 @@ public final class FileSorting {
         System.arraycopy(sorted, 0, files, 0, n);
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, Long> DIR_SIZE_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    // Storage-bound work: a handful of concurrent walkers saturates flash I/O
-    // without flooding the system with hundreds of stat calls at once.
-    private static final java.util.concurrent.ExecutorService SIZE_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(
+    private static final ConcurrentHashMap<String, Long> DIR_SIZE_CACHE =
+            new ConcurrentHashMap<>();
+    private static final ExecutorService SIZE_POOL =
+            Executors.newFixedThreadPool(
                     Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())));
+
+    private static boolean isVirtualOrSpecialFs(String path) {
+        if (path == null || path.isEmpty()) return false;
+        return path.equals("/proc") || path.startsWith("/proc/")
+                || path.equals("/sys") || path.startsWith("/sys/")
+                || path.equals("/dev") || path.startsWith("/dev/")
+                || path.equals("/acct") || path.startsWith("/acct/")
+                || path.equals("/config") || path.startsWith("/config/")
+                || path.equals("/d") || path.startsWith("/d/")
+                || path.equals("/linkerconfig") || path.startsWith("/linkerconfig/")
+                || path.equals("/data_mirror") || path.startsWith("/data_mirror/");
+    }
 
     /** Walks every uncached sibling folder in parallel so a size sort stays responsive. */
     private static void computeSizesParallel(List<File> dirs) {
         if (dirs == null || dirs.isEmpty()) return;
-        List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+        Context ctx = DirSizeCache.getContext();
+        // If folders are unreadable by regular app UID (e.g. /data/media/0 or system dirs),
+        // try fast batch du via root/Shizuku first so the entire directory tree is measured in one shot.
+        if (ctx != null) {
+            // Measure all sibling directories with one persistent mpio serve batch
+            // across Root, Shizuku, and Local modes before any Java tree walk.
+            if (PrivilegeManager.Native.hasNativeBinary(ctx)) {
+                List<String> paths = new ArrayList<>();
+                for (File d : dirs) {
+                    if (d == null) continue;
+                    String p = pathOf(d);
+                    if (p != null && p.startsWith("/") && !SafFs.isSafPath(p) && !isVirtualOrSpecialFs(p)) {
+                        paths.add(p);
+                    }
+                }
+                if (!paths.isEmpty()) {
+                    Map<String, Long> nativeSizes = PrivilegeManager.Native.sizes(ctx, paths, 30_000);
+                    if (nativeSizes != null && !nativeSizes.isEmpty()) {
+                        DirSizeCache.recordBatch(nativeSizes);
+                        DIR_SIZE_CACHE.putAll(nativeSizes);
+                    }
+                }
+            }
+            for (File d : dirs) {
+                if (d != null && !DIR_SIZE_CACHE.containsKey(pathOf(d)) && !d.canRead()) {
+                    File parent = d.getParentFile();
+                    if (parent != null) {
+                        try {
+                            Map<String, Long> tree = PrivilegeManager.Files.dirSizeTree(ctx, parent.getAbsolutePath());
+                            if (tree != null && !tree.isEmpty()) {
+                                DirSizeCache.recordBatch(tree);
+                                for (Map.Entry<String, Long> entry : tree.entrySet()) {
+                                    if (entry.getKey() != null && entry.getValue() != null) {
+                                        DIR_SIZE_CACHE.put(entry.getKey(), entry.getValue());
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        List<Future<?>> futures = new ArrayList<>();
         for (File d : dirs) {
             if (d == null) continue;
+            String p = pathOf(d);
+            if (isVirtualOrSpecialFs(p)) continue;
+            if (DIR_SIZE_CACHE.containsKey(p)) continue;
             futures.add(SIZE_POOL.submit(() -> recursiveSize(d)));
         }
-        for (java.util.concurrent.Future<?> f : futures) {
+        for (Future<?> f : futures) {
             try {
                 f.get();
             } catch (Exception ignored) {
@@ -207,26 +288,48 @@ public final class FileSorting {
         if (dir == null) return 0;
         String key = pathOf(dir);
         if (key == null) return 0;
+        if (isVirtualOrSpecialFs(key)) return 0;
         Long cached = DIR_SIZE_CACHE.get(key);
         if (cached != null) return cached;
-        Long persisted = io.github.abdurazaaqmohammed.data.prefs.DirSizeCache.peek(dir);
+        Long persisted = DirSizeCache.peek(dir);
         if (persisted != null) {
             DIR_SIZE_CACHE.put(key, persisted);
             return persisted;
         }
+
+        // Check if unreadable by standard Java IO and query elevated AccessManager
+        if (!dir.canRead()) {
+            Context ctx = DirSizeCache.getContext();
+            if (ctx != null) {
+                try {
+                    long du = PrivilegeManager.Files.dirSize(ctx, key);
+                    if (du >= 0) {
+                        DIR_SIZE_CACHE.put(key, du);
+                        DirSizeCache.record(dir, du);
+                        return du;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
         long total = 0;
         File[] children = dir.listFiles();
+        if (children == null) return -1;
         if (children != null) {
             for (File c : children) {
                 if (c == null) continue;
                 try {
-                    total += c.isDirectory() ? recursiveSize(c) : c.length();
+                    if (FileUtils.isSymlink(c)) continue;
+                    long size = c.isDirectory() ? recursiveSize(c) : c.length();
+                    if (size < 0) return -1;
+                    total += size;
                 } catch (Exception ignored) {
                 }
             }
         }
         DIR_SIZE_CACHE.put(key, total);
-        io.github.abdurazaaqmohammed.data.prefs.DirSizeCache.record(dir, total);
+        DirSizeCache.record(dir, total);
         return total;
     }
 

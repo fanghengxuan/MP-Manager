@@ -41,6 +41,7 @@ import android.net.*;
 import android.os.*;
 import android.text.*;
 import android.util.*;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 import android.content.res.*;
@@ -50,6 +51,8 @@ import android.graphics.drawable.*;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.TooltipCompat;
+import androidx.core.widget.ImageViewCompat;
+import com.google.android.material.color.MaterialColors;
 import io.github.rosemoe.sora.event.*;
 import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.Cursor;
@@ -63,18 +66,20 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemePackEditorColors;
+import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.plugins.ext.CodeEditorHandle;
 import io.github.abdurazaaqmohammed.plugins.ext.EditorAction;
 import io.github.abdurazaaqmohammed.plugins.ext.ExtensionIcons;
 import io.github.abdurazaaqmohammed.plugins.ext.ExtensionRegistry;
 import io.github.abdurazaaqmohammed.plugins.ipc.ExternalActions;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginContracts;
-import io.github.abdurazaaqmohammed.plugins.ipc.PluginHost;
+import io.github.abdurazaaqmohammed.plugins.ipc.PluginThemeRequests;
 import io.github.abdurazaaqmohammed.plugins.ipc.PluginTrust;
+import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.activity.*;
 
 /*
@@ -85,19 +90,7 @@ Code fixed/enhancement/some hidden ideas/comments by ChatGPT
 
 public class TextActionWindow extends EditorTextActionWindow implements View.OnLongClickListener {
 	private static final long DISPLAY_DELAY = 200;
-	/**
-	 * Two nested quantifiers that both accept a bare 'L' make the descriptor
-	 * pattern backtrack exponentially on a run of 'L' with no terminator. Real
-	 * smali type descriptors are far shorter than this, and the input is a single
-	 * editor line, so refusing to scan very long lines removes the hang without
-	 * changing the answer for anything the user can actually type.
-	 */
-	private static final int MAX_DESCRIPTOR_SCAN = 512;
-	private static final Pattern TYPE_DESCRIPTOR = Pattern.compile("(L(?:[^;L]|L(?!\\w*/))+(?:/[^;L]|L(?!\\w*/))*;)");
-	private static final Pattern INVOKE_SIGNATURE = Pattern.compile(";->([^:()]+):|;->([^()]+)\\(([^)]*)\\)");
-	private static final Pattern LABEL_DECLARATION = Pattern.compile("(:[a-zA-Z_0-9]+)");
-	private static final Pattern GETTER_OR_SETTER = Pattern.compile("^[is]?[gp]et(-\\w+)?\\s.*");
-	private static final Pattern INVOKE_LINE = Pattern.compile("^\\s*L[^;]+;->\\w+:");
+	private static final int MAX_DESCRIPTOR_SCAN = TextActionGoToHelper.MAX_DESCRIPTOR_SCAN;
 	private final ItemClickCallBack actionCallback;
 	private ImageButton copyButton;
 	private ImageButton cutButton;
@@ -111,6 +104,10 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	private long lastScrollTime;
 	private ImageButton longSelectButton;
 	private ImageButton pasteButton;
+	static final int JUMP_ICON_DARK_MODE_COLOR = 0xFFC7E4FC;
+	static final int JUMP_ICON_LIGHT_MODE_COLOR = 0xFF1E88E5;
+	private static final int DISABLED_ICON_ALPHA = 0x61;
+
 	private final View rootView;
 	private ImageButton selectAllButton;
 	private String selectedText;
@@ -143,6 +140,9 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		void onClickGoTo(View view, String text);
 		void onClickTranslate(View view, String text);
 		void onLongClickTranslate(View view);
+		default TextActionGoToHelper.GoToCapability getGoToCapability() {
+			return TextActionGoToHelper.GoToCapability.FULL_DEX;
+		}
 	}
 	
 	public interface ArscIdHandler {
@@ -181,14 +181,12 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		// Initialize buttons
 		initializeButtons(rootContainer);
 		
-		// Set background
-		GradientDrawable backgroundDrawable = new GradientDrawable();
-		backgroundDrawable.setCornerRadius(codeEditor.getDpUnit() * 5.0f);
-		backgroundDrawable.setColor(-1);
-		rootContainer.setBackground(backgroundDrawable);
+		// Apply theme-aware surface & button tints
+		applyTheme();
 		
 		setContentView(rootContainer);
 		setSize(0, (int) (this.codeEditor.getDpUnit() * 48.0f));
+		getPopup().setElevation(this.codeEditor.getDpUnit() * 4.0f);
 		
 		updateButtonStates();
 		
@@ -241,9 +239,11 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			
 			for (int i = 0; i < jsonArray.length(); i++) {
 				JSONObject item = jsonArray.getJSONObject(i);
-				// Only add if not disabled
+				// Only add if not disabled; dedup so a duplicated persisted id
+				// can never render two identical buttons.
 				if (!item.optBoolean("disabled", false)) {
-					menuItems.add(item.getString("id"));
+					String id = item.getString("id");
+					if (id != null && !menuItems.contains(id)) menuItems.add(id);
 				}
 			}
 			if (!menuItems.contains("id_btn") || !menuItems.contains("goto_id_btn")) {
@@ -278,8 +278,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			menuItems.add("share_btn");
 			menuItems.add("panel_btn_long_select");
 			menuItems.add("delete_btn");
-			menuItems.add("id_btn");
-			menuItems.add("goto_id_btn");
+			menuItems.add("customize_btn");
 		}
 	}
 	
@@ -371,11 +370,11 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		// Define all possible buttons with their resources
 		Map<String, ButtonConfig> allButtons = new HashMap<>();
 		allButtons.put("panel_btn_select_all", new ButtonConfig(R.drawable.ic_selectall_mt, android.R.string.selectAll));
-		allButtons.put("panel_btn_copy", new ButtonConfig(R.drawable.ic_copy_mt, android.R.string.copy));
+		allButtons.put("panel_btn_copy", new ButtonConfig(R.drawable.baseline_content_copy_24, android.R.string.copy));
 		allButtons.put("panel_btn_paste", new ButtonConfig(R.drawable.ic_paste_mt, android.R.string.paste));
 		allButtons.put("goto_btn", new ButtonConfig(R.drawable.ic_goto_mt, R.string.go_to));
 		allButtons.put("translate_btn", new ButtonConfig(R.drawable.ic_translate_mt, R.string.translate));
-		allButtons.put("panel_btn_cut", new ButtonConfig(R.drawable.ic_cut_mt, android.R.string.cut));
+		allButtons.put("panel_btn_cut", new ButtonConfig(R.drawable.baseline_content_cut_24, android.R.string.cut));
 		allButtons.put("comment_btn", new ButtonConfig(R.drawable.ic_hash_mt, R.string.comment));
 		allButtons.put("openLink_btn", new ButtonConfig(R.drawable.ic_link_mt, R.string.link));
 		allButtons.put("share_btn", new ButtonConfig(R.drawable.ic_share_mt, R.string.share_text));
@@ -386,8 +385,12 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		allButtons.put("customize_btn", new ButtonConfig(R.drawable.ic_setting_mt, R.string.customize));
 		
 		// Create buttons in JSON-defined order
+		int pluginButtons = 0;
 		for (String buttonId : menuItems) {
 			ButtonConfig config = allButtons.get(buttonId);
+			// Bound the floating toolbar: built-ins first, then at most
+			// MAX_PLUGIN_TOOLBAR_ITEMS third-party buttons.
+			if (config == null && pluginButtons >= MAX_PLUGIN_TOOLBAR_ITEMS) continue;
 			String pluginTitle = null;
 			int pluginIcon = 0;
 			if (config == null) {
@@ -410,6 +413,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 				if (ext == null && entry == null) {
 					continue; // Skip unknown button IDs
 				}
+				pluginButtons++;
 				if (ext != null) {
 					pluginTitle = ext.title() == null || ext.title().isEmpty() ? buttonId : ext.title();
 					pluginIcon = ExtensionIcons.resId(context, ext.iconName(), R.drawable.ic_setting_mt);
@@ -451,6 +455,88 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		this.arscIdButton = buttonMap.get("id_btn");
 		this.arscGotoIdButton = buttonMap.get("goto_id_btn");
 		this.customizeButton = buttonMap.get("customize_btn");
+	}
+
+	/** Refreshes the popup surface and icon tints for the active theme. */
+	public void applyTheme() {
+		Context context = codeEditor.getContext();
+		int surfaceColor = ThemeRegistry.elevatedSurfaceColor(context);
+		int onSurfaceColor = ThemeRegistry.onSurfaceColor(context, surfaceColor);
+		int outlineColor = resolveThemeAttrColor(context, com.google.android.material.R.attr.colorOutlineVariant);
+		if (outlineColor == 0) {
+			outlineColor = withAlpha(onSurfaceColor, 0x33);
+		}
+
+		GradientDrawable backgroundDrawable = new GradientDrawable();
+		backgroundDrawable.setCornerRadius(codeEditor.getDpUnit() * 8.0f);
+		backgroundDrawable.setColor(surfaceColor);
+		int strokeWidth = Math.max(1, Math.round(codeEditor.getDpUnit()));
+		backgroundDrawable.setStroke(strokeWidth, outlineColor);
+		rootView.setBackground(backgroundDrawable);
+		rootView.setClipToOutline(true);
+
+		ColorStateList defaultTint = createIconTintList(onSurfaceColor);
+		ColorStateList jumpTint = createIconTintList(resolveJumpIconColor(surfaceColor));
+		for (Map.Entry<String, ImageButton> entry : buttonMap.entrySet()) {
+			ImageButton button = entry.getValue();
+			if (button == null) continue;
+			ImageViewCompat.setImageTintList(
+					button,
+					isJumpButtonId(entry.getKey()) ? jumpTint : defaultTint
+			);
+		}
+	}
+
+	@Override
+	protected void applyColorScheme() {
+		if (this.codeEditor != null && this.rootView != null) {
+			applyTheme();
+		}
+	}
+
+	@Override
+	public void displayWindow() {
+		applyTheme();
+		super.displayWindow();
+	}
+
+	/**
+	 * Returns the accent tint for jump buttons ({@code goto_btn}, {@code goto_id_btn}):
+	 * bluish white over dark surfaces so active jump actions stand out, and medium blue over
+	 * light surfaces for readable contrast.
+	 */
+	public static int resolveJumpIconColor(int surfaceColor) {
+		return ThemePackEditorColors.isColorDark(surfaceColor)
+				? JUMP_ICON_DARK_MODE_COLOR
+				: JUMP_ICON_LIGHT_MODE_COLOR;
+	}
+
+	static boolean isJumpButtonId(String buttonId) {
+		return "goto_btn".equals(buttonId) || "goto_id_btn".equals(buttonId);
+	}
+
+	static int withAlpha(int argb, int alpha) {
+		return (argb & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+	}
+
+	private static ColorStateList createIconTintList(int enabledColor) {
+		int disabledColor = withAlpha(enabledColor, DISABLED_ICON_ALPHA);
+		return new ColorStateList(
+				new int[][]{
+						new int[]{-android.R.attr.state_enabled},
+						new int[0]
+				},
+				new int[]{disabledColor, enabledColor}
+		);
+	}
+
+	private static int resolveThemeAttrColor(Context context, int attr) {
+		if (context == null) return 0;
+		try {
+			return MaterialColors.getColor(context, attr, 0);
+		} catch (Exception ignored) {
+			return 0;
+		}
 	}
 
 	private record ButtonConfig(int iconRes, int tooltipRes) {
@@ -495,7 +581,9 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			this.codeEditor.beginLongSelect();
 			break;
 			case "goto_btn":
-			this.actionCallback.onClickGoTo(view, this.extractedTextWithLAndSemiColon);
+			if (this.actionCallback != null) {
+				this.actionCallback.onClickGoTo(view, this.extractedTextWithLAndSemiColon);
+			}
 			break;
 			case "comment_btn" :
 			toggleComment();
@@ -550,7 +638,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			if (cursor.isSelected()) {
 				String selectedText = getSelectedText(this.codeEditor.getText(), cursor.getLeft(), cursor.getRight());
 				this.selectedText = selectedText;
-				if (selectedText != null) {
+				if (selectedText != null && this.actionCallback != null) {
 					this.actionCallback.onClickTranslate(view, selectedText);
 				}
 			}
@@ -560,6 +648,12 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	}
 
 	private Consumer<Intent> externalRunner;
+
+	/** Source entry of the plugin the last request was dispatched to. */
+	private ExternalActions.Entry pendingExternalEntry;
+
+	/** Upper bound of plugin buttons rendered in the floating toolbar. */
+	private static final int MAX_PLUGIN_TOOLBAR_ITEMS = 24;
 
 	/** Bridge for external editor plugins (set by the hosting fragment). */
 	public void setExternalRunner(Consumer<Intent> runner) {
@@ -595,10 +689,28 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			if (!(ctx instanceof Activity)) return false;
 			Activity activity = (Activity) ctx;
 			CodeEditorHandle handle = new CodeEditorHandle(this.codeEditor);
-			Intent intent = PluginHost.explicitIntent(entry.plugin,
+			String selected = handle.selectedText();
+			// The plugin result replaces the whole selection, so an oversized
+			// selection must not be sent truncated: decline the launch with a
+			// message instead of an unsafe transform. Selection and full text
+			// are capped independently (150 KiB each), keeping the combined
+			// extras well under the binder budget.
+			if (selected != null && selected.getBytes(StandardCharsets.UTF_8).length
+					> PluginContracts.MAX_FULL_TEXT_BYTES) {
+				try {
+					Extensions.showMessage(activity,
+							"Selection too large to send to the plugin");
+				} catch (Exception ignored) {
+				}
+				return true;
+			}
+			// Shared builder picks the entry's own public action (generic hook
+			// or legacy editor action) plus plugin/hook/contract and theme
+			// extras; the same selection/full-text bounds as before apply.
+			Intent intent = ExternalActions.intent(ctx, entry,
 					PluginContracts.ACTION_EDITOR);
-			intent.putExtra(PluginContracts.EXTRA_PLUGIN_ID, entry.plugin.pluginId);
-			intent.putExtra(PluginContracts.EXTRA_SELECTED_TEXT, handle.selectedText());
+			intent.putExtra(PluginContracts.EXTRA_SELECTED_TEXT,
+					selected == null ? "" : selected);
 			String full = handle.fullText();
 			if (full != null && full.getBytes(StandardCharsets.UTF_8).length
 					<= PluginContracts.MAX_FULL_TEXT_BYTES) {
@@ -606,6 +718,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 			}
 			PluginTrust.ensureTrusted(activity, entry.plugin, () -> {
 				try {
+					pendingExternalEntry = entry;
 					externalRunner.accept(intent);
 				} catch (Exception ignored) {
 				}
@@ -619,7 +732,16 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	/** Applies an external editor plugin result (called by the fragment). */
 	public void applyExternalEditorResult(int resultCode, Intent data) {
 		try {
-			if (resultCode != Activity.RESULT_OK || data == null) return;
+			Context ctx = codeEditor.getContext();
+			ExternalActions.Entry source = pendingExternalEntry;
+			pendingExternalEntry = null;
+			// The plugin result may request its own installed theme; the
+			// parent handler gates on trust and asks before importing.
+            if (resultCode != Activity.RESULT_OK || data == null) return;
+            if (ctx instanceof Activity && source != null) {
+                PluginThemeRequests.handle((Activity) ctx, source, data);
+            }
+
 			CodeEditorHandle handle = new CodeEditorHandle(this.codeEditor);
 			if (data.hasExtra(PluginContracts.EXTRA_REPLACE_SELECTION)) {
 				String replacement = data.getStringExtra(PluginContracts.EXTRA_REPLACE_SELECTION);
@@ -636,7 +758,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	@Override
 	public boolean onLongClick(View view) {
 		String buttonId = (String) view.getTag();
-		if (buttonId != null && buttonId.equals("translate_btn")) {
+		if ("translate_btn".equals(buttonId) && this.actionCallback != null) {
 			this.actionCallback.onLongClickTranslate(view);
 			dismiss();
 			return true;
@@ -673,25 +795,57 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	
 	private void onSelectionChanged(CodeEditor codeEditor, SelectionChangeEvent selectionChangeEvent, Unsubscribe unsubscribe) {
 		updateButtonStates();
-		
+
+		TextActionGoToHelper.GoToCapability capability = getGoToCapability();
+		if (capability == TextActionGoToHelper.GoToCapability.NONE) {
+			this.extractedTextWithLAndSemiColon = "NotAvailable";
+			updateGoToButtonUi("NotAvailable");
+			return;
+		}
+
 		int line = codeEditor.getCursor().getLeftLine();
 		int column = codeEditor.getCursor().getLeftColumn();
-		
-		String lineText = codeEditor.getText().getLine(line).toString();
-		String extractedText = extractTextWithLAndSemiColon(lineText, column);
-		
-		if ("NotAvailable".equals(extractedText)) {
-			if(column != 1){
-				extractedText = extractSmaliLabel(lineText, (column - 1));
-			} else {
-				extractedText = extractSmaliLabel(lineText, column);
+		int lineLen = codeEditor.getText().getColumnCount(line);
+		String lineText = lineLen <= MAX_DESCRIPTOR_SCAN
+				? codeEditor.getText().getLine(line).toString()
+				: null;
+
+		String selectionText = null;
+		if (capability == TextActionGoToHelper.GoToCapability.FULL_DEX && codeEditor.getCursor().isSelected()) {
+			int start = codeEditor.getCursor().getLeft();
+			int end = codeEditor.getCursor().getRight();
+			if (end >= start && (end - start) <= MAX_DESCRIPTOR_SCAN) {
+				selectionText = getSelectedText(codeEditor.getText(), start, end);
 			}
 		}
+
+		String extractedText = TextActionGoToHelper.resolveGoToTarget(capability, lineText, column, selectionText);
 		this.extractedTextWithLAndSemiColon = extractedText;
-        
-		if (gotoButton != null) {
-			gotoButton.setVisibility("NotAvailable".equals(extractedText) ? View.GONE : View.VISIBLE);
+		updateGoToButtonUi(extractedText);
+	}
+
+	private TextActionGoToHelper.GoToCapability getGoToCapability() {
+		return this.actionCallback != null
+				? this.actionCallback.getGoToCapability()
+				: TextActionGoToHelper.GoToCapability.NONE;
+	}
+
+	private void updateGoToButtonUi(String extractedText) {
+		if (gotoButton == null) return;
+		boolean available = extractedText != null && !"NotAvailable".equals(extractedText);
+		gotoButton.setVisibility(available ? View.VISIBLE : View.GONE);
+		if (available) {
+			if (extractedText.startsWith("\"")) {
+				setTooltipText(gotoButton, codeEditor.getContext().getString(R.string.trace_to_method));
+			} else {
+				setTooltipText(gotoButton, codeEditor.getContext().getString(R.string.go_to));
+			}
 		}
+	}
+
+	public static String resolveGoToTarget(TextActionGoToHelper.GoToCapability capability,
+	                                       String lineText, int column, String selectedText) {
+		return TextActionGoToHelper.resolveGoToTarget(capability, lineText, column, selectedText);
 	}
 	
 	private void onHandleStateChangedFinal(final CodeEditor codeEditor, HandleStateChangeEvent handleStateChangeEvent, Unsubscribe unsubscribe) {
@@ -725,6 +879,9 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		updateOpenLinkButtonVisibility();
 		updateCommentButtonVisibility();
 		updateArscIdButtonsVisibility();
+		if (getGoToCapability() == TextActionGoToHelper.GoToCapability.NONE) {
+			updateGoToButtonUi("NotAvailable");
+		}
 	}
 	
 	private void updateArscIdButtonsVisibility() {
@@ -748,7 +905,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	}
 	
 	private void updatePasteButtonState() {
-		this.pasteButton.setEnabled(this.codeEditor.hasClip());
+			if (this.pasteButton != null) this.pasteButton.setEnabled(this.codeEditor.hasClip());
 	}
 	
 	private void updateCopyButtonVisibility() {
@@ -853,7 +1010,7 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 		} else {
 			visibility = View.GONE;
 		}
-		this.cutButton.setVisibility(visibility);
+			if (this.cutButton != null) this.cutButton.setVisibility(visibility);
 	}
 	
 	
@@ -994,66 +1151,15 @@ public class TextActionWindow extends EditorTextActionWindow implements View.OnL
 	}
 	
 	public String extractTextWithLAndSemiColon(String text, int position) {
-		if (text == null || text.length() > MAX_DESCRIPTOR_SCAN) return "NotAvailable";
-		Matcher matcher = TYPE_DESCRIPTOR.matcher(text);
-		while (matcher.find()) {
-			if (matcher.start() <= position && position < matcher.end()) {
-				return matcher.group();
-			}
-		}
-
-		Matcher matcher2 = INVOKE_SIGNATURE.matcher(text);
-		if (matcher2.find()) {
-			if ((matcher2.start(1) == -1 || matcher2.start(1) - 2 > position || position >= matcher2.end(1)) && 
-			(matcher2.start(2) == -1 || matcher2.start(2) - 2 > position || position >= matcher2.end(2))) {
-				return (matcher2.start(3) == -1 || text.charAt(matcher2.start(3) - 1) == '(' || 
-				text.charAt(matcher2.start(3) - 1) == ':' || position != matcher2.start(3) - 1) ? 
-				"NotAvailable" : matcher2.group(3);
-			}
-			int lastSpaceIndex = text.lastIndexOf(32, Math.max(matcher2.start(1), matcher2.start(2)) - 2);
-			return lastSpaceIndex != -1 ? text.substring(lastSpaceIndex + 1) : "NotAvailable";
-		}
-		return "NotAvailable";
+		return TextActionGoToHelper.extractSmaliDescriptorOrMember(text, position);
 	}
-	
+
+	public static String extractStringLiteral(String lineText, int position) {
+		return TextActionGoToHelper.extractStringLiteral(lineText, position);
+	}
+
 	public static String extractSmaliLabel(String text, int position) {
-		if (text == null || text.isEmpty() || position < 0 || position >= text.length()) {
-			return "NotAvailable";
-		}
-		
-		int lineStart = position;
-		while (lineStart > 0 && text.charAt(lineStart-1) != '\n') lineStart--;
-		int lineEnd = position;
-		while (lineEnd < text.length() && text.charAt(lineEnd) != '\n') lineEnd++;
-		String currentLine = text.substring(lineStart, lineEnd).trim();
-		
-		if (currentLine.startsWith(".field") ||
-		GETTER_OR_SETTER.matcher(currentLine).matches() ||
-		INVOKE_LINE.matcher(currentLine).matches()) {
-			return "NotAvailable";
-		}
-		
-		Matcher matcher = LABEL_DECLARATION.matcher(text);
-		
-		while (matcher.find()) {
-			int start = matcher.start();
-			int end = matcher.end();
-			
-			while (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
-				end++;
-			}
-			
-			if (position >= start && position < end) {
-				return text.substring(start, Math.min(end, text.length()));
-			}
-		}
-		
-		Matcher lineMatcher = LABEL_DECLARATION.matcher(currentLine);
-		if (lineMatcher.find()) {
-			return lineMatcher.group();
-		}
-		
-		return "NotAvailable";
+		return TextActionGoToHelper.extractSmaliLabel(text, position);
 	}
 	
 	public static boolean isLink(String text) {

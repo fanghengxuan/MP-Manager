@@ -40,18 +40,25 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 
-import io.github.abdurazaaqmohammed.utils.CopyUtil;
+import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.views.AlertCircularProgress;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.widget.ScrollView;
+import androidx.appcompat.widget.SwitchCompat;
+import java.util.LinkedHashMap;
+import java.util.concurrent.Future;
+import modder.hub.dexeditor.utils.HookSnippetGenerator;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
-import android.os.AsyncTask;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -98,6 +105,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import modder.hub.dexeditor.GraphDot.DrawFlowDiagram;
 import modder.hub.dexeditor.GraphDot.Method;
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import modder.hub.dexeditor.activity.AIOverViewActivity;
 import modder.hub.dexeditor.activity.DexEditorActivity;
 import modder.hub.dexeditor.smali.SharedSmaliUtils;
@@ -110,7 +118,7 @@ import modder.hub.dexeditor.smali.SmaliHelper;
 import modder.hub.dexeditor.utils.DexUsageHelper;
 import modder.hub.dexeditor.utils.ViewAnimationHelper;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
-import io.github.abdurazaaqmohammed.ui.fragment.UnifiedEditorFragment;
+import io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment;
 
 /*
 Author @developer-krushna
@@ -146,6 +154,9 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
     }
 
     private boolean isFirstLoad = true;
+    private final Handler loadHandler = new Handler(Looper.getMainLooper());
+    private int loadGeneration;
+    private Future<?> loadTask;
 
     // Update the UI with the smali file path, class name, editor line number, and dex version
     public void updateUi(String smaliFilePath, String className, int editorLineNumber, int dexVersion) {
@@ -155,7 +166,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         this.dexVersion = dexVersion;
         this.isFirstLoad = true; // Always mark as first load to trigger data refresh from file
 
-        if (isAdded()) {
+        if (isAdded() && methodRecyclerView != null && stringsRecyclerView != null) {
             // Refresh data if already showing
             new LoadDataRunnable().run();
         }
@@ -196,6 +207,10 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         // comparison never matched and the icons were always white - invisible
         // on the light dialog surface.
         int tint = onSurfaceColor();
+        MenuItem navSettings = menu.findItem(R.id.nav_menu_settings);
+        if (navSettings != null && navSettings.getIcon() != null) {
+            DrawableCompat.setTint(navSettings.getIcon(), tint);
+        }
         DrawableCompat.setTint(menu.findItem(R.id.strings_list).getIcon(), tint);
         DrawableCompat.setTint(menu.findItem(R.id.close).getIcon(), tint);
         DrawableCompat.setTint(searchItem.getIcon(), tint);
@@ -230,9 +245,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
 			});
 		}
         if (isFirstLoad) {
-            final Handler handler = new Handler(Looper.getMainLooper());
             final Runnable loadDataRunnable = new LoadDataRunnable();
-            handler.postDelayed(loadDataRunnable, 200L);
+            loadHandler.postDelayed(loadDataRunnable, 200L);
             isFirstLoad = false;
         } else {
             // Restore adapters without reloading
@@ -242,6 +256,10 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         }
 
         toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.nav_menu_settings) {
+                showNavMenuPreferencesDialog();
+                return true;
+            }
             if (item.getItemId() == R.id.close) {
                 saveCurrentState(); // Save state before dismissing
                 dismiss();
@@ -287,23 +305,27 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         // ?attr/colorSurface, which used to resolve to black.
         View root = getView();
         if (root != null) {
-            root.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+            root.setBackgroundTintList(ColorStateList.valueOf(
                     themeColor(com.google.android.material.R.attr.colorSurface, 0xFFFFFBFE)));
         }
     }
 
     private void saveCurrentState() {
+        if (!(getActivity() instanceof DexEditorActivity activity)
+                || methodRecyclerView == null || stringsRecyclerView == null) return;
         // Save RecyclerView scroll states
-        if (methodRecyclerView.getLayoutManager() != null) {
-            DexEditorActivity.methodRecyclerViewState = methodRecyclerView.getLayoutManager().onSaveInstanceState();
+        if (methodRecyclerView.getAdapter() != null && methodRecyclerView.getLayoutManager() != null) {
+            activity.methodRecyclerViewState = methodRecyclerView.getLayoutManager().onSaveInstanceState();
         }
-        if (stringsRecyclerView.getLayoutManager() != null) {
-            DexEditorActivity.stringsRecyclerViewState = stringsRecyclerView.getLayoutManager().onSaveInstanceState();
+        if (stringsRecyclerView.getAdapter() != null && stringsRecyclerView.getLayoutManager() != null) {
+            activity.stringsRecyclerViewState = stringsRecyclerView.getLayoutManager().onSaveInstanceState();
         }
-        DexEditorActivity.wasStringsVisible = stringsRecyclerView.getVisibility() == View.VISIBLE;
+        if (methodRecyclerView.getAdapter() != null)
+            activity.wasStringsVisible = stringsRecyclerView.getVisibility() == View.VISIBLE;
     }
 
     public void restorePreviousState(Parcelable methodState, Parcelable stringsState, boolean wasStringsVisible) {
+        if (!isAdded() || toolbar == null || methodRecyclerView == null || stringsRecyclerView == null) return;
         // Restore visibility
         MenuItem item = toolbar.getMenu().findItem(R.id.strings_list);
         if (wasStringsVisible) {
@@ -330,17 +352,27 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
     }
 
     private void restoreRecyclerViewState() {
-        restorePreviousState(DexEditorActivity.methodRecyclerViewState, DexEditorActivity.stringsRecyclerViewState, DexEditorActivity.wasStringsVisible);
+        if (!(getActivity() instanceof DexEditorActivity activity) || !isAdded()) return;
+        restorePreviousState(activity.methodRecyclerViewState, activity.stringsRecyclerViewState, activity.wasStringsVisible);
     }
 
     @Override
     public void onDestroyView() {
-        super.onDestroyView();
         saveCurrentState(); // Save state when dialog is dismissed
+        ++loadGeneration;
+        loadHandler.removeCallbacksAndMessages(null);
+        if (loadTask != null) loadTask.cancel(true);
+        loadTask = null;
+        methodRecyclerView = null;
+        stringsRecyclerView = null;
+        toolbar = null;
+        isFirstLoad = true;
+        super.onDestroyView();
     }
 
     @SuppressLint("NotifyDataSetChanged")
     public void performSearch(final String _charSeq) {
+        if (methodRecyclerView == null || !isAdded()) return;
         try {
             methodOrFieldInfo.clear();
             methodOrFieldInfo = new Gson().fromJson(savedMethodData, new TypeToken<ArrayList<HashMap<String, Object>>>() {
@@ -367,6 +399,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
 
     @SuppressLint("NotifyDataSetChanged")
     public void performStringsSearch(final String _charSeq) {
+        if (stringsRecyclerView == null || !isAdded()) return;
         try {
             stringListInfo.clear();
             stringListInfo = new Gson().fromJson(savedStringsData, new TypeToken<ArrayList<HashMap<String, Object>>>() {
@@ -445,6 +478,114 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         }
     }
 
+    private void showNavMenuPreferencesDialog() {
+        Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) return;
+
+        SharedPreferences prefs = activity.getSharedPreferences("smali_nav_menu_prefs", Context.MODE_PRIVATE);
+        Map<String, SwitchCompat> switchMap = new LinkedHashMap<>();
+
+        ScrollView scrollView = new ScrollView(activity);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = dpToPx(16);
+        root.setPadding(pad, dpToPx(8), pad, dpToPx(16));
+
+        // 1. Class section
+        addNavSectionHeader(root, getString(R.string.nav_section_class));
+        addNavSwitchRow(root, switchMap, "nav_class_find_usages", getString(R.string.find_usages), prefs.getBoolean("nav_class_find_usages", true));
+        addNavSwitchRow(root, switchMap, "nav_class_find_subclasses", getString(R.string.find_subclasses), prefs.getBoolean("nav_class_find_subclasses", true));
+        addNavSwitchRow(root, switchMap, "nav_class_copy_signature", getString(R.string.copy_class_signature), prefs.getBoolean("nav_class_copy_signature", true));
+        addNavSwitchRow(root, switchMap, "nav_class_copy_frida", getString(R.string.copy_as_frida_snippet), prefs.getBoolean("nav_class_copy_frida", true));
+        addNavSwitchRow(root, switchMap, "nav_class_copy_xposed", getString(R.string.copy_as_xposed_snippet), prefs.getBoolean("nav_class_copy_xposed", true));
+
+        // 2. Fields section
+        addNavSectionHeader(root, getString(R.string.nav_section_fields));
+        addNavSwitchRow(root, switchMap, "nav_field_find_usages", getString(R.string.find_usages), prefs.getBoolean("nav_field_find_usages", true));
+        addNavSwitchRow(root, switchMap, "nav_field_copy_signature", getString(R.string.copy_field_signature), prefs.getBoolean("nav_field_copy_signature", true));
+        addNavSwitchRow(root, switchMap, "nav_field_copy_get_code", getString(R.string.copy_field_get_code), prefs.getBoolean("nav_field_copy_get_code", true));
+        addNavSwitchRow(root, switchMap, "nav_field_copy_put_code", getString(R.string.copy_field_put_code), prefs.getBoolean("nav_field_copy_put_code", true));
+        addNavSwitchRow(root, switchMap, "nav_field_copy_frida", getString(R.string.copy_as_frida_snippet), prefs.getBoolean("nav_field_copy_frida", true));
+        addNavSwitchRow(root, switchMap, "nav_field_copy_xposed", getString(R.string.copy_as_xposed_snippet), prefs.getBoolean("nav_field_copy_xposed", true));
+
+        // 3. Method section
+        addNavSectionHeader(root, getString(R.string.nav_section_method));
+        addNavSwitchRow(root, switchMap, "nav_method_find_usages", getString(R.string.find_usages), prefs.getBoolean("nav_method_find_usages", true));
+        addNavSwitchRow(root, switchMap, "nav_method_find_overrides", getString(R.string.find_overriding_methods), prefs.getBoolean("nav_method_find_overrides", true));
+        addNavSwitchRow(root, switchMap, "nav_method_copy_signature", getString(R.string.copy_method_signature), prefs.getBoolean("nav_method_copy_signature", true));
+        addNavSwitchRow(root, switchMap, "nav_method_copy_code", getString(R.string.copy_method_code), prefs.getBoolean("nav_method_copy_code", true));
+        addNavSwitchRow(root, switchMap, "nav_method_copy_invoke_code", getString(R.string.copy_method_invoke_code), prefs.getBoolean("nav_method_copy_invoke_code", true));
+        addNavSwitchRow(root, switchMap, "nav_method_copy_frida", getString(R.string.copy_as_frida_snippet), prefs.getBoolean("nav_method_copy_frida", true));
+        addNavSwitchRow(root, switchMap, "nav_method_copy_xposed", getString(R.string.copy_as_xposed_snippet), prefs.getBoolean("nav_method_copy_xposed", true));
+        addNavSwitchRow(root, switchMap, "nav_method_view_flowchart", getString(R.string.view_flowchart), prefs.getBoolean("nav_method_view_flowchart", true));
+        addNavSwitchRow(root, switchMap, "nav_method_smali_to_java", getString(R.string.smali_to_java), prefs.getBoolean("nav_method_smali_to_java", true));
+        addNavSwitchRow(root, switchMap, "nav_method_clear_code", getString(R.string.clear_method), prefs.getBoolean("nav_method_clear_code", true));
+
+        scrollView.addView(root);
+
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.nav_menu_title)
+                .setView(scrollView)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    SharedPreferences.Editor editor = prefs.edit();
+                    for (Map.Entry<String, SwitchCompat> entry : switchMap.entrySet()) {
+                        editor.putBoolean(entry.getKey(), entry.getValue().isChecked());
+                    }
+                    editor.apply();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void addNavSectionHeader(LinearLayout root, String title) {
+        TextView tv = new TextView(root.getContext());
+        tv.setText(title);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextSize(15);
+        int primary = themeColor(com.google.android.material.R.attr.colorPrimary, 0xFF3860AF);
+        tv.setTextColor(primary);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dpToPx(14), 0, dpToPx(6));
+        tv.setLayoutParams(lp);
+        root.addView(tv);
+    }
+
+    private void addNavSwitchRow(LinearLayout root, Map<String, SwitchCompat> switchMap,
+                                 String key, String title, boolean isChecked) {
+        Context context = root.getContext();
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dpToPx(8), 0, dpToPx(8));
+
+        TextView tv = new TextView(context);
+        tv.setText(title);
+        tv.setTextSize(14);
+        tv.setTextColor(onSurfaceColor());
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        tv.setLayoutParams(textLp);
+
+        SwitchCompat sw = new SwitchCompat(context);
+        sw.setChecked(isChecked);
+        sw.setClickable(false);
+        sw.setFocusable(false);
+
+        row.addView(tv);
+        row.addView(sw);
+
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+
+        root.addView(row);
+        switchMap.put(key, sw);
+    }
+
+    private int dpToPx(int dp) {
+        return (int) (dp * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
     // Generate and display a flowchart for the given method
     public void methodFlowChart(final String methodName) {
         final Activity activity = getActivity();
@@ -456,8 +597,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
             String subtitle = "(" + _getTextAfter(methodName, "(");
 
             // Check if tab already exists to avoid redundant generation
-            for (int i = 0; i < DexEditorActivity.tabs.size(); i++) {
-                DexEditorActivity.EditorTab tab = DexEditorActivity.tabs.get(i);
+            for (int i = 0; i < dexActivity.tabs.size(); i++) {
+                DexEditorActivity.EditorTab tab = dexActivity.tabs.get(i);
                 if (tab.className.equals(cleanedClassName) && tab.title.equals(title) &&
                     tab.subtitle != null && tab.subtitle.equals(subtitle) && tab.type == 2) {
                     dexActivity.showEditor(i);
@@ -468,9 +609,9 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         }
         
         dismiss(); // Close dialog fragment
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        AppExecutors.mainHandler().postDelayed(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
-            new MethodFlowChartTask(activity, methodName).start(); // Start the flowchart generation task
+            AppExecutors.io().execute(new MethodFlowChartTask(activity, methodName)); // Start the flowchart generation task
         }, 200L);
     }
 
@@ -496,8 +637,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
             String title = SmaliHelper.extractSimpleName(fullClassName) + "." + _getTextBefore(methodName, "(");
 
             // Check if tab already exists to avoid redundant decompilation
-            for (int i = 0; i < DexEditorActivity.tabs.size(); i++) {
-                DexEditorActivity.EditorTab tab = DexEditorActivity.tabs.get(i);
+            for (int i = 0; i < dexActivity.tabs.size(); i++) {
+                DexEditorActivity.EditorTab tab = dexActivity.tabs.get(i);
                 if (tab.className.equals(cleanedClassName) && tab.title.equals(title) && tab.type == 1) {
                     dexActivity.showEditor(i);
                     dismiss();
@@ -566,12 +707,12 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         String declaring = DexUsageHelper.toType(slashClass);
         int overrideCount = 0;
         try {
-            if (DexEditorActivity.classTree != null) {
+            if (activity.classTree != null) {
                 List<ClassDef> all;
-                synchronized (DexEditorActivity.classTree) {
-                    all = new ArrayList<>(DexEditorActivity.classTree.classMap.values());
+                synchronized (activity.classTree) {
+                    all = new ArrayList<>(activity.classTree.classMap.values());
                 }
-                overrideCount = DexUsageHelper.findOverrides(declaring, parsed[0], parsed[1], all, DexEditorActivity.classTree.classMap).size();
+                overrideCount = DexUsageHelper.findOverrides(declaring, parsed[0], parsed[1], all, activity.classTree.classMap).size();
             }
         } catch (Exception ignored) {
         }
@@ -579,7 +720,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         final String proto = parsed[1];
         final String sClass = slashClass;
         if (overrideCount > 0) {
-            new MaterialAlertDialogBuilder(activity)
+            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
                     .setTitle(R.string.find_usages)
                     .setMessage(activity.getString(R.string.overriding_methods_found, overrideCount))
                     .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -592,8 +733,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                         dismiss();
                         if (a != null) a.searchMethodUsages(sClass, mName, proto, false);
                     })
-                    .setNeutralButton(android.R.string.cancel, null)
-                    .show();
+                    .setNeutralButton(android.R.string.cancel, null));
         } else {
             dismiss();
             activity.searchMethodUsages(slashClass, mName, proto, false);
@@ -611,7 +751,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
 
     private void clearMethod(HashMap<String, Object> item) {
         Activity act = getActivity();
-        if (act == null || DexEditorActivity.classTree == null || item == null) return;
+        if (!(act instanceof DexEditorActivity) || ((DexEditorActivity) act).classTree == null || item == null) return;
         String methodOrFieldName = Objects.requireNonNull(item.get("MethodOrFieldName")).toString();
         String[] parsed = splitMethodTarget(methodOrFieldName);
         if (parsed == null) return;
@@ -625,11 +765,11 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
         } catch (Exception ignored) {
         }
         pd.show();
-        new Thread(() -> {
+        AppExecutors.io().execute(() -> {
             try {
                 ClassDef def;
-                synchronized (DexEditorActivity.classTree) {
-                    def = DexEditorActivity.classTree.classMap.get(slashClass);
+                synchronized (activity.classTree) {
+                    def = activity.classTree.classMap.get(slashClass);
                 }
                 if (def == null) throw new Exception("Class not found");
                 com.android.tools.smali.dexlib2.iface.Method target = DexUsageHelper.findMethod(def, mName, proto);
@@ -662,9 +802,9 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                     body.add("    return-object v0");
                 }
                 String current;
-                synchronized (DexEditorActivity.classTree) {
-                    String pending = DexEditorActivity.classTree.getPendingSmaliMap().get(slashClass);
-                    current = pending != null ? pending : DexEditorActivity.classTree.getSmaliByType(def);
+                synchronized (activity.classTree) {
+                    String pending = activity.classTree.getPendingSmaliMap().get(slashClass);
+                    current = pending != null ? pending : activity.classTree.getSmaliByType(def);
                 }
                 if (current == null) throw new Exception("Cannot read class");
                 String[] lines = current.split("\n", -1);
@@ -696,12 +836,12 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                 String newSmali = sb.toString();
                 try {
                     ClassDef newDef = Smali.assemble(newSmali, SharedSmaliUtils.ASSEMBLE_OPTIONS, activity.dexVersion);
-                    DexEditorActivity.classTree.saveClassDef(newDef);
+                    activity.classTree.saveClassDef(newDef);
                 } catch (Throwable e) {
-                    DexEditorActivity.classTree.saveSmali(slashClass, newSmali);
+                    activity.classTree.saveSmali(slashClass, newSmali);
                 }
                 try {
-                    String pure = newSmali.replaceFirst("(?s)^#.*?\\n\\n", "");
+                    String pure = SmaliHelper.stripSmaliHeaderUnchecked(newSmali);
                     FileWriter fw = new FileWriter(smaliFilePath);
                     fw.write(pure);
                     fw.close();
@@ -709,7 +849,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                 }
                 final String doneSmali = newSmali;
                 final int clearedLine = start;
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     try {
                         if (pd != null) pd.dismiss();
                     } catch (Exception ignored) {
@@ -718,8 +858,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                         dismiss();
                     } catch (Exception ignored) {
                     }
-                    for (int i = 0; i < DexEditorActivity.tabs.size(); i++) {
-                        DexEditorActivity.EditorTab tab = DexEditorActivity.tabs.get(i);
+                    for (int i = 0; i < activity.tabs.size(); i++) {
+                        DexEditorActivity.EditorTab tab = activity.tabs.get(i);
                         if (tab.className.equals(slashClass) && tab.type == 0) {
                             tab.content = doneSmali;
                             tab.isModified = false;
@@ -730,14 +870,14 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                             }
                         }
                     }
-                    DexEditorActivity.isChanged = true;
+                    activity.isChanged = true;
                     activity.refreshExplorerPage(1);
                     new LoadDataRunnable().run();
                     Extensions.showMessage(activity, "Method cleared");
                 });
             } catch (Throwable e) {
                 final String msg = String.valueOf(e.getMessage());
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     try {
                         if (pd != null) pd.dismiss();
                     } catch (Exception ignored) {
@@ -745,13 +885,13 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                     Notify_MT.Notify(activity, "Error", msg == null ? "Failed" : msg, "Close");
                 });
             }
-        }).start();
+        });
     }
 
     public void showExceptionDlg(final Activity activity, final Exception e) {        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
-        activity.runOnUiThread(() -> Notify_MT.Notify(activity, activity.getString(R.string.error), e.getMessage(), activity.getString(R.string.close)));
+        AppExecutors.runOnUiIfAlive(activity, () -> Notify_MT.Notify(activity, activity.getString(R.string.error), e.getMessage(), activity.getString(R.string.close)));
     }
 
     public interface DialogLineNumberListener {
@@ -761,20 +901,26 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
     private class LoadDataRunnable implements Runnable {
         @Override
         public void run() {
+            Activity activity = getActivity();
+            if (!isAdded() || activity == null || activity.isFinishing() || activity.isDestroyed()
+                    || methodRecyclerView == null || stringsRecyclerView == null) return;
             saveCurrentState(); // Save current scroll position before reloading data
+            if (loadTask != null) loadTask.cancel(true);
             new LoadDataTask().execute();
         }
     }
 
     @SuppressLint("StaticFieldLeak")
     private class LoadDataTask {
-        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final int generation = ++loadGeneration;
+        private final String sourcePath = smaliFilePath;
+        private String parsedClassName = fullClassName;
 
         void execute() {
-            new Thread(() -> {
+            loadTask = AppExecutors.io().submit(() -> {
                 final Map<String, List<HashMap<String, Object>>> results = doInBackground();
-                mainHandler.post(() -> onPostExecute(results));
-            }).start();
+                if (!Thread.currentThread().isInterrupted()) loadHandler.post(() -> onPostExecute(results));
+            });
         }
 
         protected Map<String, List<HashMap<String, Object>>> doInBackground() {
@@ -784,7 +930,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
             List<HashMap<String, Object>> classInfoList = new ArrayList<>();
             List<HashMap<String, Object>> stringList = new ArrayList<>();
 
-            try (BufferedReader smaliFileReader = new BufferedReader(new FileReader(smaliFilePath))) {
+            try (BufferedReader smaliFileReader = new BufferedReader(new FileReader(sourcePath))) {
                 // Open the smali file for reading
                 String currentLine;
                 int currentLineNumber = 0;
@@ -792,9 +938,20 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                 String currentMethodName = "";
                 String currentFullMethodSignature = "";
                 int methodStartLine = -1;
+                // A line read ahead of the loop (by the .class parser) that still
+                // needs normal processing so it keeps the line numbering intact
+                String pendingLine = null;
 
                 // Read the smali file line by line
-                while ((currentLine = smaliFileReader.readLine()) != null) {
+                while (true) {
+                    if (Thread.currentThread().isInterrupted()) return null;
+                    if (pendingLine != null) {
+                        currentLine = pendingLine;
+                        pendingLine = null;
+                    } else {
+                        currentLine = smaliFileReader.readLine();
+                    }
+                    if (currentLine == null) break;
                     currentLineNumber++;
                     String trimmedLine = currentLine.trim();
 
@@ -828,7 +985,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                         methodStartLine = currentLineNumber - 1;
                     }
                     // Check if the line ends a method
-                    else if (tokens[0].equals(".end") && tokens[1].equals("method")) {
+                    else if (tokens.length > 1 && tokens[0].equals(".end") && tokens[1].equals("method")) {
                         if (isInsideMethod && methodStartLine != -1) {
                             // Create a method info entry
                             HashMap<String, Object> methodInfo = new HashMap<>();
@@ -867,18 +1024,26 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                     // Check if the line defines a class
                     else if (tokens[0].equals(".class") && trimmedLine.endsWith(";")) {
                         String className = tokens[tokens.length - 1]; // Last token is the class name
-                        fullClassName = className;
+                        parsedClassName = className;
                         // Read the next line to check for the superclass
                         String nextLine = smaliFileReader.readLine();
                         if (nextLine != null && nextLine.trim().startsWith(".super")) {
+                            // The .super line was consumed here instead of going through
+                            // the loop, so count it - otherwise every following line
+                            // would be parsed one line too early and navigation/highlight
+                            // would land one line above the real method/field
+                            currentLineNumber++;
                             String superClassName = nextLine.trim().substring(nextLine.indexOf(".super") + 7).trim();
 
                             // Create a class info entry
                             HashMap<String, Object> classInfo = new HashMap<>();
                             classInfo.put("MethodOrFieldName", className);
-                            classInfo.put("StartLineNumber", (currentLineNumber - 1));
+                            classInfo.put("StartLineNumber", (currentLineNumber - 2));
                             classInfo.put("SuperClass", superClassName);
                             classInfoList.add(classInfo);
+                        } else if (nextLine != null) {
+                            // Not a .super line - don't lose it, feed it back into the loop
+                            pendingLine = nextLine;
                         }
                     }
                 }
@@ -900,7 +1065,12 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
 
         @SuppressLint("NotifyDataSetChanged")
         protected void onPostExecute(Map<String, List<HashMap<String, Object>>> parsedDataMap) {
+            Activity activity = getActivity();
+            if (generation != loadGeneration || !isAdded() || activity == null
+                    || activity.isFinishing() || activity.isDestroyed()
+                    || methodRecyclerView == null || stringsRecyclerView == null) return;
             if (parsedDataMap != null && !parsedDataMap.isEmpty()) {
+                fullClassName = parsedClassName;
                 methodOrFieldInfo.clear();
                 stringListInfo.clear();
 
@@ -1063,34 +1233,83 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                 // Create a popup menu attached to the clicked view
                 PopupMenu popupMenu = new PopupMenu(getActivity(), _view);
                 Menu menu = popupMenu.getMenu();
+                SharedPreferences navPrefs = requireContext().getSharedPreferences("smali_nav_menu_prefs", Context.MODE_PRIVATE);
 
                 // Check if this is a class signature (starts with L and ends with ;)
                 if (methodOrFieldName1.startsWith("L") && methodOrFieldName1.endsWith(";")) {
-                    menu.add(20, 20, 20, R.string.find_usages);
-                    menu.add(21, 21, 21, R.string.find_subclasses);
-                    menu.add(1, 1, 1, R.string.copy_class_signature);
+                    if (navPrefs.getBoolean("nav_class_find_usages", true)) {
+                        menu.add(20, 20, 20, R.string.find_usages);
+                    }
+                    if (navPrefs.getBoolean("nav_class_find_subclasses", true)) {
+                        menu.add(21, 21, 21, R.string.find_subclasses);
+                    }
+                    if (navPrefs.getBoolean("nav_class_copy_signature", true)) {
+                        menu.add(1, 1, 1, R.string.copy_class_signature);
+                    }
+                    if (navPrefs.getBoolean("nav_class_copy_frida", true)) {
+                        menu.add(30, 30, 30, R.string.copy_as_frida_snippet);
+                    }
+                    if (navPrefs.getBoolean("nav_class_copy_xposed", true)) {
+                        menu.add(31, 31, 31, R.string.copy_as_xposed_snippet);
+                    }
                     menu.add(2, 2, 2, R.string.copy_subclass_signature);
                 }
 
                 // Check if this is a field (contains :)
                 if (methodOrFieldName1.contains(":")) {
-                    menu.add(22, 22, 22, R.string.find_usages);
-                    menu.add(3, 3, 3, R.string.copy_field_signature);
-                    menu.add(9, 9, 9, R.string.copy_field_get_code);  // Generate smali get instruction
-                    menu.add(10, 10, 10, R.string.copy_field_put_code); // Generate smali put instruction
+                    if (navPrefs.getBoolean("nav_field_find_usages", true)) {
+                        menu.add(22, 22, 22, R.string.find_usages);
+                    }
+                    if (navPrefs.getBoolean("nav_field_copy_signature", true)) {
+                        menu.add(3, 3, 3, R.string.copy_field_signature);
+                    }
+                    if (navPrefs.getBoolean("nav_field_copy_get_code", true)) {
+                        menu.add(9, 9, 9, R.string.copy_field_get_code);  // Generate smali get instruction
+                    }
+                    if (navPrefs.getBoolean("nav_field_copy_put_code", true)) {
+                        menu.add(10, 10, 10, R.string.copy_field_put_code); // Generate smali put instruction
+                    }
+                    if (navPrefs.getBoolean("nav_field_copy_frida", true)) {
+                        menu.add(32, 32, 32, R.string.copy_as_frida_snippet);
+                    }
+                    if (navPrefs.getBoolean("nav_field_copy_xposed", true)) {
+                        menu.add(33, 33, 33, R.string.copy_as_xposed_snippet);
+                    }
                 }
 
                 // Check if this is a method (contains ( but not :)
                 if (methodOrFieldName1.contains("(") && !methodOrFieldName1.contains(":")) {
-                    menu.add(26, 26, 26, R.string.find_usages);
-                    menu.add(27, 27, 27, R.string.find_overriding_methods);
-                    menu.add(4, 4, 4, R.string.copy_method_signature);
-                    menu.add(5, 5, 5, R.string.copy_method_code);      // Get full method body
-                    menu.add(6, 6, 6, R.string.copy_method_invoke_code); // Generate invoke instruction
-                    menu.add(7, 7, 7, R.string.view_flowchart);       // Show method flowchart
-                    menu.add(8, 8, 8, R.string.smali_to_java).setEnabled(Build.VERSION.SDK_INT > 23);        // Convert smali to Java
+                    if (navPrefs.getBoolean("nav_method_find_usages", true)) {
+                        menu.add(26, 26, 26, R.string.find_usages);
+                    }
+                    if (navPrefs.getBoolean("nav_method_find_overrides", true)) {
+                        menu.add(27, 27, 27, R.string.find_overriding_methods);
+                    }
+                    if (navPrefs.getBoolean("nav_method_copy_signature", true)) {
+                        menu.add(4, 4, 4, R.string.copy_method_signature);
+                    }
+                    if (navPrefs.getBoolean("nav_method_copy_code", true)) {
+                        menu.add(5, 5, 5, R.string.copy_method_code);      // Get full method body
+                    }
+                    if (navPrefs.getBoolean("nav_method_copy_invoke_code", true)) {
+                        menu.add(6, 6, 6, R.string.copy_method_invoke_code); // Generate invoke instruction
+                    }
+                    if (navPrefs.getBoolean("nav_method_copy_frida", true)) {
+                        menu.add(34, 34, 34, R.string.copy_as_frida_snippet);
+                    }
+                    if (navPrefs.getBoolean("nav_method_copy_xposed", true)) {
+                        menu.add(35, 35, 35, R.string.copy_as_xposed_snippet);
+                    }
+                    if (navPrefs.getBoolean("nav_method_view_flowchart", true)) {
+                        menu.add(7, 7, 7, R.string.view_flowchart);       // Show method flowchart
+                    }
+                    if (navPrefs.getBoolean("nav_method_smali_to_java", true)) {
+                        menu.add(8, 8, 8, R.string.smali_to_java).setEnabled(Build.VERSION.SDK_INT > 23);        // Convert smali to Java
+                    }
                     menu.add(11, 11, 11, R.string.ai_explanation).setEnabled(Build.VERSION.SDK_INT > 20);
-                    menu.add(28, 28, 28, R.string.clear_method);
+                    if (navPrefs.getBoolean("nav_method_clear_code", true)) {
+                        menu.add(28, 28, 28, R.string.clear_method);
+                    }
                 }
                 // Set click listener for popup menu items
                 popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
@@ -1191,6 +1410,30 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                                 clearMethod(item);
                                 return true;
 
+                            case 30:  // Copy as frida snippet (class)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateFridaClass(methodOrFieldName1));
+                                return true;
+
+                            case 31:  // Copy as xposed snippet (class)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateXposedClass(methodOrFieldName1));
+                                return true;
+
+                            case 32:  // Copy as frida snippet (field)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateFridaField(fullClassName, methodOrFieldName1));
+                                return true;
+
+                            case 33:  // Copy as xposed snippet (field)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateXposedField(fullClassName, methodOrFieldName1));
+                                return true;
+
+                            case 34:  // Copy as frida snippet (method)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateFridaMethod(fullClassName, methodOrFieldName1));
+                                return true;
+
+                            case 35:  // Copy as xposed snippet (method)
+                                CopyUtil.copyToClipboard(requireActivity(), HookSnippetGenerator.generateXposedMethod(fullClassName, methodOrFieldName1));
+                                return true;
+
                             default:
                                 return false;
                         }
@@ -1234,7 +1477,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
     }
 
     // Task to generate a method flowchart using viz-js locally
-    private class MethodFlowChartTask extends Thread {
+    private class MethodFlowChartTask implements Runnable {
         private final Activity activity;
         private final String methodName;
         private AlertCircularProgress pd;
@@ -1246,7 +1489,7 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
 
         @Override
         public void run() {
-            activity.runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(activity, () -> {
                 pd = new AlertCircularProgress(activity);
                 pd.setMessage(activity.getString(R.string.generating_flowchart));
                 pd.show();
@@ -1258,9 +1501,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                 DrawFlowDiagram drawFlowDiagram = new DrawFlowDiagram(smaliFilePath, methodList.toArray(new String[0]));
                 drawFlowDiagram.run();
 
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (pd != null) pd.dismiss();
-                    if (activity.isFinishing() || activity.isDestroyed()) return;
 
                     for (Method method : drawFlowDiagram.getClassInSmali().getMethodDict().values()) {
                         final String dotDiagram = drawFlowDiagram.drawMethodFlowDiagram(method);
@@ -1274,9 +1516,8 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
                     }
                 });
             } catch (final Exception e) {
-                activity.runOnUiThread(() -> {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (pd != null) pd.dismiss();
-                    if (activity.isFinishing() || activity.isDestroyed()) return;
                     showExceptionDlg(activity, e);
                 });
             }
@@ -1294,48 +1535,34 @@ public class SmaliMethodFieldListFragment extends DialogFragment {
             this.methodName = methodName;
         }
 
-        @SuppressLint("StaticFieldLeak")
         @Override
         public void run() {
-            activity.runOnUiThread(() -> {
+            AppExecutors.runOnUiIfAlive(activity, () -> {
                 pd = new AlertCircularProgress(activity);
                 pd.setMessage(activity.getString(R.string.decompiling));
                 pd.show();
             });
 
-            new AsyncTask<Void, Void, String>() {
-                @Override
-                protected String doInBackground(Void... voids) {
-                    try {
-                        // Parse the Smali method and convert it to Java
-                        SmaliMethodBody smaliMethodBody = new SmaliMethodBody(smaliFilePath, new String[]{methodName}, true);
-                        return Smali2Java.translate(smaliMethodBody.parseClassInSmali(), dexVersion);
-                    } catch (final Exception e) {
-                        activity.runOnUiThread(() -> {
-                            if (pd != null) pd.dismiss();
-                            showExceptionDlg(activity, e);
-                        });
-                        return null;
-                    }
-                }
-
-                @Override
-                protected void onPostExecute(String javaCode) {
-                    activity.runOnUiThread(() -> {
+            AppExecutors.io().execute(() -> {
+                try {
+                    // Parse the Smali method and convert it to Java
+                    SmaliMethodBody smaliMethodBody = new SmaliMethodBody(smaliFilePath, new String[]{methodName}, true);
+                    String javaCode = Smali2Java.translate(smaliMethodBody.parseClassInSmali(), dexVersion);
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
                         if (pd != null) pd.dismiss();
+                        if (javaCode != null && activity instanceof DexEditorActivity dexActivity) {
+                            String cleanedClassName = SmaliHelper.smali2OnlySlash(fullClassName);
+                            String title = SmaliHelper.extractSimpleName(fullClassName) + "." + _getTextBefore(methodName, "(");
+                            dexActivity.addMethodJavaTab(cleanedClassName, title, methodName, javaCode);
+                        }
                     });
-                    
-                    if (javaCode != null) {
-                        activity.runOnUiThread(() -> {
-                            if (activity instanceof DexEditorActivity dexActivity) {
-                                String cleanedClassName = SmaliHelper.smali2OnlySlash(fullClassName);
-                                String title = SmaliHelper.extractSimpleName(fullClassName) + "." + _getTextBefore(methodName, "(");
-                                dexActivity.addTab(cleanedClassName, title, javaCode, 1);
-                            }
-                        });
-                    }
+                } catch (final Exception e) {
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        if (pd != null) pd.dismiss();
+                        showExceptionDlg(activity, e);
+                    });
                 }
-            }.execute();
+            });
         }
     }
 

@@ -34,7 +34,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import io.github.ratul.topactivity.App;
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.utils.RootPermissionHelper;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.ratul.topactivity.extensions.GenericExtensions;
 import io.github.ratul.topactivity.repository.DataRepository;
 import io.github.ratul.topactivity.repository.ServiceState;
@@ -42,6 +42,7 @@ import io.github.ratul.topactivity.services.AccessibilityMonitoringService;
 import io.github.ratul.topactivity.utils.DatabaseUtil;
 import io.github.ratul.topactivity.utils.PermissionUtil;
 import io.github.ratul.topactivity.utils.WindowManagerUtil;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 public class PopupManager {
 
@@ -64,7 +65,7 @@ public class PopupManager {
     public void show() {
         if (baseView != null) return;
         AccessibilityMonitoringService accessibilityService = AccessibilityMonitoringService.getInstance();
-        if (accessibilityService == null && !RootPermissionHelper.hasAccessibility(context)) {
+        if (accessibilityService == null && !PrivilegeManager.Permissions.hasAccessibility(context)) {
             //hide();
             PermissionUtil.requestAccessibilityPermission((AppCompatActivity) context);
             //      return;
@@ -89,6 +90,9 @@ public class PopupManager {
         ImageView closeBtn = view.findViewById(R.id.closeBtn);
         ImageView historyBtn = view.findViewById(R.id.historyBtn);
         inspectBtn = view.findViewById(R.id.inspectBtn);
+        inspectOverlayManager.setOnHideListener(() -> {
+            if (inspectBtn != null) inspectBtn.setImageResource(R.drawable.ic_overlay_inspect);
+        });
 
         View.OnLongClickListener copyListener = v -> {
             TextView textView = (TextView) v;
@@ -113,17 +117,17 @@ public class PopupManager {
 
         inspectBtn.setOnClickListener(v -> {
             if (AccessibilityMonitoringService.getInstance() == null
-                    && !RootPermissionHelper.hasAccessibility(context)) {
+                    && !PrivilegeManager.Permissions.hasAccessibility(context)) {
                 //hide();
                 PermissionUtil.requestAccessibilityPermission((AppCompatActivity) context);
                 //      return;
             } else if (inspectOverlayManager.isShowing()) {
                 inspectOverlayManager.hide();
-                inspectBtn.setColorFilter(null);
+                inspectBtn.setImageResource(R.drawable.ic_overlay_inspect);
                 App.showToast(context, context.getString(R.string.inspect_stopped));
             } else {
                 baseView.post(inspectOverlayManager::show);
-                inspectBtn.setColorFilter(0xFF00FF00);
+                inspectBtn.setImageResource(R.drawable.ic_overlay_inspect_active);
                 App.showToast(context, context.getString(R.string.tap_view_to_inspect));
             }
         });
@@ -173,11 +177,11 @@ public class PopupManager {
         if (isPackageChanged) {
             packageName.setText(state.getPkg());
             appName.setText(defaultAppName);
-            mainHandler.post(() -> new Thread(() -> {
+            mainHandler.post(() -> AppExecutors.io().execute(() -> {
                 final String fetched = getAppName(state.getPkg()) != null
                         ? getAppName(state.getPkg()) : defaultAppName;
                 mainHandler.post(() -> appName.setText(fetched));
-            }).start());
+            }));
         }
     }
 

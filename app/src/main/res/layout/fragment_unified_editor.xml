@@ -181,8 +181,10 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_replace_all"
+                style="@style/Widget.MPManager.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:text="@string/sora_editor_replaceAll" />
         </LinearLayout>
     </LinearLayout>
@@ -192,7 +194,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <io.github.rosemoe.sora.widget.CodeEditor
+        <io.github.abdurazaaqmohammed.ui.editor.IndentGuideCodeEditor
             android:id="@+id/editor"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -224,19 +226,11 @@
 <!--            android:layout_height="match_parent" />-->
 <!--    </HorizontalScrollView>-->
 
-    <HorizontalScrollView
-        android:id="@+id/bottom_bar_scroll"
+    <com.zerostudio.idea.widget.editor.symbolinput.v2.SymbolDrawerView
+        android:id="@+id/symbol_input_view"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceVariant"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/bottom_bar_layout"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:padding="4dp" />
-    </HorizontalScrollView>
+        android:elevation="8dp" />
 
 </LinearLayout>

@@ -55,6 +55,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.core.widget.CompoundButtonCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
@@ -72,7 +73,9 @@ import java.util.Objects;
 import java.util.Set;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.utils.CopyUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.main.FileIconSpec;
+import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import modder.hub.dexeditor.activity.DexEditorActivity;
 import modder.hub.dexeditor.model.TreeNode;
 import modder.hub.dexeditor.utils.TreeHelper;
@@ -94,7 +97,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
     private final Context context;
     private final float density;
 
-    private GradientDrawable folderDrawable;
     private GradientDrawable classDrawable;
 
     // UI state flags
@@ -133,11 +135,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
         this.defaultTextColor = resolveAttrColor(android.R.attr.textColorPrimary, 0xFF000000);
         this.openedTextColorResolved = resolveAttrColor(com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888);
 
-        if (folderDrawable == null) {
-            folderDrawable = new GradientDrawable();
-            folderDrawable.setCornerRadius(5 * density); // Minimal radius for folder (Standard)
-            folderDrawable.setColor(resolveAttrColor(com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFF252525));
-        }
         if (classDrawable == null) {
             classDrawable = new GradientDrawable();
             classDrawable.setCornerRadius(100 * density); // Fully circular for Class
@@ -149,7 +146,7 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
         try {
             TypedValue value = new TypedValue();
             if (context.getTheme().resolveAttribute(attr, value, true) && value.resourceId != 0) {
-                return androidx.core.content.ContextCompat.getColor(context, value.resourceId);
+                return ContextCompat.getColor(context, value.resourceId);
             }
             if (value.data != 0) return value.data;
         } catch (Exception ignored) {
@@ -165,13 +162,10 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
 
     public void setSearchList(boolean searchList, String query) {
         this.isSearchList = searchList;
-        if (query == null || !query.equals(this.searchQuery)) {
-            clearCachedSpannedNamesRecursive(rootNodes);
-            // A new query means a new result set: nothing is "already opened".
-            openedKeys.clear();
-            notifyDataSetChanged();
-        }
+        clearCachedSpannedNamesRecursive(rootNodes);
+        openedKeys.clear();
         this.searchQuery = query;
+        notifyDataSetChanged();
     }
 
     private static String openedKey(TreeNode node) {
@@ -181,12 +175,14 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
 
     /** Records the row as visited and dims it so it reads as already opened. */
     private void markOpened(TreeNode node, int position) {
+        if (node != null) node.setVisited(true);
         String key = openedKey(node);
-        if (key == null || !openedKeys.add(key)) return;
+        if (key != null) openedKeys.add(key);
         if (position >= 0 && position < visibleNodes.size()) notifyItemChanged(position);
     }
 
     public boolean isOpened(TreeNode node) {
+        if (node != null && node.isVisited()) return true;
         String key = openedKey(node);
         return key != null && openedKeys.contains(key);
     }
@@ -287,7 +283,7 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                 toggleNode(node, pos);
             } else if (node.isSnippet()) {
                 if (isSearchList) {
-                    boolean isDeleted = DexEditorActivity.classTree != null && !DexEditorActivity.classTree.classMap.containsKey(node.getFullName());
+                    boolean isDeleted = ((DexEditorActivity) context).classTree != null && !((DexEditorActivity) context).classTree.classMap.containsKey(node.getFullName());
                     if (isDeleted) {
                         showDeletedPrompt(node, pos);
                         return;
@@ -298,7 +294,7 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
             } else {
                 if (!isSelectionMode) {
                     if ((isHistory || isSearchList) && !node.isDirectory()) {
-                        boolean isDeleted = DexEditorActivity.classTree != null && !DexEditorActivity.classTree.classMap.containsKey(node.getFullName());
+                        boolean isDeleted = ((DexEditorActivity) context).classTree != null && !((DexEditorActivity) context).classTree.classMap.containsKey(node.getFullName());
                         if (isDeleted) {
                             showDeletedPrompt(node, pos);
                             return;
@@ -316,12 +312,14 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                         if (listener != null) listener.onNodeClick(node);
                     }
                 } else {
+                    Haptics.perform(v, Haptics.Event.SELECTION);
                     toggleChecked(node);
                 }
             }
         });
 
         holder.checkBox.setOnClickListener(v -> {
+            Haptics.perform(v, Haptics.Event.SELECTION);
             int pos = holder.getBindingAdapterPosition();
             if (pos != RecyclerView.NO_POSITION) toggleChecked(visibleNodes.get(pos));
         });
@@ -366,13 +364,19 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                 if (holder.iconBackground.getVisibility() != View.VISIBLE) {
                     holder.iconBackground.setVisibility(View.VISIBLE);
                 }
-                holder.icon.setImageResource(R.drawable.ic_folder_mt);
+                ViewGroup.LayoutParams iconLp = holder.icon.getLayoutParams();
+                if (iconLp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                    iconLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    iconLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                    holder.icon.setLayoutParams(iconLp);
+                }
+                holder.icon.setImageDrawable(FileIconSpec.FOLDER.drawable(context));
                 if (holder.lastBackgroundType != TYPE_DIRECTORY) {
-                    holder.iconBackground.setBackground(folderDrawable);
+                    holder.iconBackground.setBackground(null);
                     holder.lastBackgroundType = TYPE_DIRECTORY;
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    holder.iconBackground.setElevation(5);
+                    holder.iconBackground.setElevation(0f);
                 }
                 break;
             case TYPE_SNIPPET:
@@ -440,8 +444,13 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
             holder.name.setSingleLine(false);
         }
 
-        // 3. Subtitle (History)
-        if (isHistory && type == TYPE_CLASS) {
+        // 3. Subtitle (History & Snippet Method Info)
+        if (node.getSubtitle() != null && !node.getSubtitle().isEmpty()) {
+            if (holder.subtitle.getVisibility() != View.VISIBLE) {
+                holder.subtitle.setVisibility(View.VISIBLE);
+            }
+            holder.subtitle.setText(node.getSubtitle());
+        } else if (isHistory && type == TYPE_CLASS) {
             if (holder.subtitle.getVisibility() != View.VISIBLE) {
                 holder.subtitle.setVisibility(View.VISIBLE);
             }
@@ -498,11 +507,20 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
             }
         }
 
-        // 4b. Visited results are dimmed so already-opened rows stand apart.
-        int wantedTextColor = (isSearchList || isHistory) && isOpened(node)
-                ? openedTextColorResolved : defaultTextColor;
-        if (holder.name.getCurrentTextColor() != wantedTextColor) {
-            holder.name.setTextColor(wantedTextColor);
+        // 4b. Visited results are dimmed so already-opened rows stand apart like hidden files (0.55f alpha).
+        boolean visited = (isSearchList || isHistory) && isOpened(node);
+        float wantedAlpha = visited ? 0.55f : 1.0f;
+        holder.itemView.setAlpha(wantedAlpha);
+        if (holder.itemContent != null) holder.itemContent.setAlpha(wantedAlpha);
+        int wantedTextColor = visited ? openedTextColorResolved : defaultTextColor;
+        if (holder.name != null) {
+            holder.name.setAlpha(wantedAlpha);
+            if (holder.name.getCurrentTextColor() != wantedTextColor) {
+                holder.name.setTextColor(wantedTextColor);
+            }
+        }
+        if (holder.subtitle != null) {
+            holder.subtitle.setAlpha(wantedAlpha);
         }
 
         // 5. Indentation
@@ -640,6 +658,9 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
 
     @SuppressLint("NotifyDataSetChanged")
     private void handleLongClick(View v, TreeNode node, int pos) {
+        Haptics.perform(v, isSelectionMode
+                ? Haptics.Event.SELECTION
+                : Haptics.Event.LONG_PRESS);
         if (isSelectionMode) {
             if (initialLongPressPosition == -1) {
                 initialLongPressPosition = pos;
@@ -663,7 +684,13 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
             } else if (isModifiedList) {
                 if (!node.isDirectory()) showModifiedPopupMenu(v, node);
             } else if (isSearchList) {
-                if (!node.isDirectory() && !node.isSnippet()) showSearchPopupMenu(v, node);
+                if (!node.isDirectory()) {
+                    if (node.isSnippet()) {
+                        showSnippetPopupMenu(v, node);
+                    } else {
+                        showSearchPopupMenu(v, node);
+                    }
+                }
             } else {
                 showPopupMenu(v, node, pos);
             }
@@ -671,14 +698,14 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
     }
 
     private boolean isNodeDeleted(TreeNode node) {
-        return DexEditorActivity.classTree != null && !DexEditorActivity.classTree.classMap.containsKey(node.getFullName());
+        return ((DexEditorActivity) context).classTree != null && !((DexEditorActivity) context).classTree.classMap.containsKey(node.getFullName());
     }
 
     private boolean isNodeDeletedCached(TreeNode node) {
         String fullName = node.getFullName();
         Boolean deleted = deletedStateCache.get(fullName);
         if (deleted == null) {
-            deleted = DexEditorActivity.classTree != null && !DexEditorActivity.classTree.classMap.containsKey(fullName);
+            deleted = ((DexEditorActivity) context).classTree != null && !((DexEditorActivity) context).classTree.classMap.containsKey(fullName);
             deletedStateCache.put(fullName, deleted);
         }
         return deleted;
@@ -702,6 +729,44 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                     break;
                 case "Remove from search result":
                     if (listener != null) listener.onNodeDeleted(node);
+                    break;
+            }
+            return true;
+        });
+        popup.show();
+    }
+
+    private void showSnippetPopupMenu(View view, TreeNode node) {
+        if (!(context instanceof DexEditorActivity activity)) return;
+        PopupMenu popup = new PopupMenu(context, view);
+        android.view.Menu menu = popup.getMenu();
+
+        String encMethod = node.getEnclosingMethod();
+        if (encMethod != null && !encMethod.isEmpty()) {
+            menu.add(0, 1, 0, context.getString(R.string.trace_to_method) + " (" + encMethod + ")");
+            menu.add(0, 2, 1, context.getString(R.string.trace_method_callers));
+            menu.add(0, 3, 2, context.getString(R.string.decompile_method_java));
+        }
+        menu.add(0, 4, 3, context.getString(android.R.string.copy));
+
+        popup.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    int targetLine = node.getMethodLineNumber() >= 0 ? node.getMethodLineNumber() : node.getLineNumber();
+                    activity.openClassAtLine(node.getFullName(), targetLine, null);
+                    break;
+                case 2:
+                    if (encMethod != null) {
+                        activity.traceMethodCallers(node.getFullName(), encMethod);
+                    }
+                    break;
+                case 3:
+                    if (encMethod != null) {
+                        activity.decompileMethodToJava(node.getFullName(), encMethod);
+                    }
+                    break;
+                case 4:
+                    CopyUtil.copyToClipboard(activity, node.getName());
                     break;
             }
             return true;
@@ -846,7 +911,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
         popup.getMenu().add(0, 0, 0, "Copy");
         if (!isDeleted) {
             popup.getMenu().add(0, 1, 0, "Locate");
-            popup.getMenu().add(0, 2, 0, "Compare the difference");
         }
 
         popup.setOnMenuItemClickListener(item -> {
@@ -855,8 +919,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                 showCopySubMenu(view, node);
             } else if (id == 1) {
                 if (listener != null) listener.onLocate(node);
-            } else if (id == 2) {
-                if (listener != null) listener.onCompare(node);
             }
             return true;
         });
@@ -917,7 +979,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
         }
         popup.getMenu().add("Add");
         popup.getMenu().add("Delete");
-        popup.getMenu().add("Rename");
         popup.getMenu().add("Batch operations");
 
         popup.setOnMenuItemClickListener(item -> {
@@ -942,9 +1003,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
                     if (listener != null) {
                         listener.onSelectionChanged(getSelectedNodes().size());
                     }
-                    break;
-                default:
-                    Toast.makeText(context, title + " not implemented yet", Toast.LENGTH_SHORT).show();
                     break;
             }
             return true;
@@ -1110,9 +1168,6 @@ public class TreeAdapter extends RecyclerView.Adapter<TreeAdapter.ViewHolder> {
         void onSelectionChanged(int count);
 
         default void onLocate(TreeNode node) {
-        }
-
-        default void onCompare(TreeNode node) {
         }
 
         default void onCopyName(TreeNode node) {

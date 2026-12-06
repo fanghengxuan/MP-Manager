@@ -67,9 +67,9 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.abdurazaaqmohammed.core.ui.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.UiFields;
-import io.github.abdurazaaqmohammed.ui.activities.EditorSettingsActivity;
+import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.noties.markwon.Markwon;
 import modder.hub.dexeditor.fragment.SettingsFragment;
@@ -81,6 +81,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /*
 Author @developer-krushna
@@ -235,7 +236,7 @@ public class AIOverViewActivity extends BaseActivity {
             client.newCall(request).enqueue(new Callback() {
                 @Override
                 public void onFailure(@NonNull Call call, IOException e) {
-                    runOnUiThread(new Runnable() {
+                    AppExecutors.runOnUiIfAlive(AIOverViewActivity.this, new Runnable() {
                         @SuppressLint("SetTextI18n")
                         @Override
                         public void run() {
@@ -248,7 +249,7 @@ public class AIOverViewActivity extends BaseActivity {
                 @Override
                 public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                     String responseBody = response.body().string();
-                    runOnUiThread(new Runnable() {
+                    AppExecutors.runOnUiIfAlive(AIOverViewActivity.this, new Runnable() {
                         @SuppressLint("SetTextI18n")
                         @Override
                         public void run() {
