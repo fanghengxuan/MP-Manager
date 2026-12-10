@@ -80,6 +80,11 @@ public final class BouncyCastleKeystoreGenerator {
         }
     }
 
+    @NonNull
+    public static Provider bcProvider() {
+        return BC_PROVIDER;
+    }
+
     /** Use the bundled implementations even when Android already has a stripped-down BC provider. */
     @NonNull
     public static KeyStore newKeyStore(@NonNull String type) throws KeyStoreException {
@@ -251,6 +256,31 @@ public final class BouncyCastleKeystoreGenerator {
             }
         }
         throw new KeyStoreException("No private signing key could be unlocked", lastError);
+    }
+
+    /**
+     * Reads one named private-key entry. An unknown alias is an error rather
+     * than a silent fallback to another key, because signing with the wrong
+     * key is worse than failing.
+     */
+    @NonNull
+    public static KeyStore.PrivateKeyEntry readPrivateKeyEntry(@NonNull KeyStore keyStore,
+                                                               @NonNull char[] keyPassword,
+                                                               @Nullable String alias)
+            throws Exception {
+        if (alias == null || alias.trim().isEmpty()) {
+            return readPrivateKeyEntry(keyStore, keyPassword);
+        }
+        if (!keyStore.containsAlias(alias) || !keyStore.isKeyEntry(alias)) {
+            throw new KeyStoreException("No signing key entry for alias " + alias);
+        }
+        Key key = keyStore.getKey(alias, keyPassword);
+        Certificate[] chain = keyStore.getCertificateChain(alias);
+        if (!(key instanceof PrivateKey) || chain == null || chain.length == 0
+                || !(chain[0] instanceof X509Certificate)) {
+            throw new KeyStoreException("Alias " + alias + " has no private key and certificate");
+        }
+        return new KeyStore.PrivateKeyEntry((PrivateKey) key, chain);
     }
 
     @NonNull

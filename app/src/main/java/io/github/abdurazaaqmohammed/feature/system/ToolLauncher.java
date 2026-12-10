@@ -88,10 +88,12 @@ public final class ToolLauncher {
             case "web_project_preview" -> ProjectPreviewActivity.class;
             case "file_crypto" -> io.github.abdurazaaqmohammed.feature.crypto.FileCryptoActivity.class;
             case "tools", "partition_dumper", "jiagu_dumper" -> ToolsHubActivity.class;
-            case "recycle_bin", "ftp_server", "network_client", "layout", "color_picker" -> MainActivity.class;
+            case "recycle_bin", "ftp_server", "network_client", "archive_passwords", "layout",
+                    "color_picker" -> MainActivity.class;
             // No standalone DB browser activity exists: open the file browser at
             // /data/data, where tapping a database opens the editor automatically.
             case "sqlite_editor" -> MainActivity.class;
+            case "native_re" -> io.github.abdurazaaqmohammed.feature.re.ui.NativeReActivity.class;
             default -> null;
         };
         if (destination == null) return null;
