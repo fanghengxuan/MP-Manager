@@ -50,6 +50,10 @@ import io.github.abdurazaaqmohammed.feature.database.kv.KeyValueEditor.Engine;
 import io.github.abdurazaaqmohammed.feature.database.kv.KeyValueEditor.Entry;
 import io.github.abdurazaaqmohammed.feature.database.kv.KeyValueEditor.Page;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -158,12 +162,11 @@ public class KeyValueViewerActivity extends BaseActivity {
         toolbar.setNavigationOnClickListener(v -> attemptFinish());
         root.addView(toolbar, wrap());
 
-        searchLayout = new TextInputLayout(this);
-        searchLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        searchLayout.setHint(getString(R.string.database_prefix_hint));
+        searchLayout = MpFields.outlinedText(this,
+                getString(R.string.database_prefix_hint), null, false);
         searchLayout.setStartIconDrawable(R.drawable.search_24px);
         searchLayout.setEndIconMode(TextInputLayout.END_ICON_CLEAR_TEXT);
-        searchInput = new TextInputEditText(this);
+        searchInput = (TextInputEditText) searchLayout.getEditText();
         searchInput.setSingleLine(true);
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -181,7 +184,6 @@ public class KeyValueViewerActivity extends BaseActivity {
                 loadPage();
             }
         });
-        searchLayout.addView(searchInput);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(match(), wrap());
         searchLp.setMargins(dp(16), dp(10), dp(16), 0);
         root.addView(searchLayout, searchLp);
@@ -196,6 +198,7 @@ public class KeyValueViewerActivity extends BaseActivity {
         infoView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         infoView.setTextColor(textColor);
         infoView.setAlpha(0.72f);
+        AppFont.applyTo(infoView);
         root.addView(infoView);
 
         readonlyView = new TextView(this);
@@ -204,6 +207,7 @@ public class KeyValueViewerActivity extends BaseActivity {
         readonlyView.setText(R.string.database_read_only);
         readonlyView.setTextColor(color(com.google.android.material.R.attr.colorError, 0xFFB3261E));
         readonlyView.setVisibility(View.GONE);
+        AppFont.applyTo(readonlyView);
         root.addView(readonlyView);
 
         MaterialCardView card = new MaterialCardView(this);
@@ -245,6 +249,7 @@ public class KeyValueViewerActivity extends BaseActivity {
         emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         emptyView.setTextColor(textColor);
         emptyView.setAlpha(0.7f);
+        AppFont.applyTo(emptyView);
         emptyView.setVisibility(View.GONE);
         frame.addView(emptyView);
 
@@ -319,11 +324,10 @@ public class KeyValueViewerActivity extends BaseActivity {
                 String message = messageOf(e);
                 AppExecutors.runOnUiIfAlive(this, () -> {
                     setBusy(false);
-                    new MaterialAlertDialogBuilder(this)
+                    DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(R.string.database_kv_title)
                             .setMessage(message)
-                            .setPositiveButton(android.R.string.ok, (d, w) -> finish())
-                            .show();
+                            .setPositiveButton(android.R.string.ok, (d, w) -> finish()));
                 });
             }
         });
@@ -403,12 +407,14 @@ public class KeyValueViewerActivity extends BaseActivity {
         TextView keyHeader = new TextView(this);
         keyHeader.setText(R.string.database_key);
         keyHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        AppFont.applyTo(keyHeader);
         keyHeader.setPadding(dp(12), dp(10), dp(12), dp(10));
         keyHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         header.addView(keyHeader, new TableRow.LayoutParams(dp(220), wrap()));
         TextView valueHeader = new TextView(this);
         valueHeader.setText(R.string.database_value);
         valueHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        AppFont.applyTo(valueHeader);
         valueHeader.setPadding(dp(12), dp(10), dp(12), dp(10));
         valueHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         header.addView(valueHeader, new TableRow.LayoutParams(dp(300), wrap()));
@@ -455,32 +461,30 @@ public class KeyValueViewerActivity extends BaseActivity {
         boolean insert = index < 0;
         Entry existing = insert ? null : page.entries.get(index);
 
-        LinearLayout body = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        LinearLayout body = new LinearLayout(dialogContext);
         body.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         body.setPadding(pad, dp(8), pad, 0);
 
-        TextInputLayout keyLayout = new TextInputLayout(this);
-        keyLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        keyLayout.setHint(getString(R.string.database_key));
-        TextInputEditText keyInput = new TextInputEditText(this);
+        TextInputLayout keyLayout = MpFields.outlinedText(dialogContext,
+                getString(R.string.database_key), null, false);
+        TextInputEditText keyInput = (TextInputEditText) keyLayout.getEditText();
         keyInput.setSingleLine(true);
-        keyLayout.addView(keyInput);
         body.addView(keyLayout, layoutParams(dp(8)));
 
-        TextInputLayout valueLayout = new TextInputLayout(this);
-        valueLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        valueLayout.setHint(getString(R.string.database_value));
-        TextInputEditText valueInput = new TextInputEditText(this);
+        TextInputLayout valueLayout = MpFields.outlinedText(dialogContext,
+                getString(R.string.database_value), null, true);
+        TextInputEditText valueInput = (TextInputEditText) valueLayout.getEditText();
         valueInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         valueInput.setMinLines(3);
         valueInput.setGravity(Gravity.TOP | Gravity.START);
         valueInput.setTypeface(Typeface.MONOSPACE);
-        valueLayout.addView(valueInput);
         body.addView(valueLayout, layoutParams(dp(8)));
 
-        MaterialCheckBox hex = new MaterialCheckBox(this);
-        hex.setText(R.string.database_hex);
+        MaterialCheckBox hex = MpFields.checkBox(dialogContext,
+                getString(R.string.database_hex), false, null);
         body.addView(hex);
 
         if (existing != null) {
@@ -493,8 +497,7 @@ public class KeyValueViewerActivity extends BaseActivity {
             }
         }
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle(insert ? R.string.database_add_entry : R.string.database_edit_entry)
+        builder.setTitle(insert ? R.string.database_add_entry : R.string.database_edit_entry)
                 .setView(body)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.save, null);
@@ -522,18 +525,18 @@ public class KeyValueViewerActivity extends BaseActivity {
                     else updateEntry(existing.key, keyBytes, valueBytes);
                 }));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private void showEntryMenu(int index) {
         if (page == null || index < 0 || index >= page.entries.size()) return;
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.database_entry_actions)
                 .setItems(new String[]{getString(R.string.database_edit_entry),
                         getString(R.string.database_delete_entry)}, (d, which) -> {
                     if (which == 0) showEntryForm(index);
                     else deleteEntry(index);
-                })
-                .show();
+                }));
     }
 
     private void insertEntry(byte[] key, byte[] value) {
@@ -595,7 +598,7 @@ public class KeyValueViewerActivity extends BaseActivity {
         if (active == null) return;
         byte[] key = page.entries.get(index).key;
         String label = KeyValueEditor.preview(key);
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.database_delete_entry_title)
                 .setMessage(getString(R.string.database_delete_entry_message)
                         + (label == null ? "" : "\n\n" + label))
@@ -619,8 +622,7 @@ public class KeyValueViewerActivity extends BaseActivity {
                         }
                     });
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     // ------------------------------------------------------------------ save
@@ -637,15 +639,17 @@ public class KeyValueViewerActivity extends BaseActivity {
         }
         setBusy(true);
         final boolean backup = UiPrefs.genBackup(this);
-        ProgressBar dialogProgress = new ProgressBar(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        ProgressBar dialogProgress = new ProgressBar(builder.getContext());
         int pad = dp(24);
         dialogProgress.setPadding(pad, pad, pad, pad);
-        AlertDialog saving = new MaterialAlertDialogBuilder(this)
+        AlertDialog saving = builder
                 .setTitle(R.string.database_saving)
                 .setView(dialogProgress)
                 .setCancelable(false)
                 .create();
         saving.show();
+        DialogUtil.keepButtonsHorizontal(saving);
         KeyValueEditor active = editor;
         Engine engine = active.engine();
         dbExecutor.execute(() -> {
@@ -684,21 +688,19 @@ public class KeyValueViewerActivity extends BaseActivity {
                 if (error == null && saved != null) {
                     dirty = false;
                     updateSaveState();
-                    new MaterialAlertDialogBuilder(this)
+                    DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(R.string.database_saved)
                             .setMessage(getString(R.string.database_saved_message,
                                     saved.bytes, saved.sha256))
                             .setPositiveButton(android.R.string.ok, (d, w) -> {
                                 if (finishAfter) finish();
-                            })
-                            .show();
+                            }));
                 } else {
-                    new MaterialAlertDialogBuilder(this)
+                    DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(R.string.database_save_failed_title)
                             .setMessage(error == null ? getString(R.string.sqlite_save_failed,
                                     getString(R.string.database_kv_title)) : error)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                            .setPositiveButton(android.R.string.ok, null));
                 }
             });
         });
@@ -710,7 +712,7 @@ public class KeyValueViewerActivity extends BaseActivity {
             closeAndFinish();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_leave_title)
                 .setMessage(R.string.sqlite_leave_message)
                 .setPositiveButton(R.string.save, (d, w) -> saveDatabase(true))
@@ -718,8 +720,7 @@ public class KeyValueViewerActivity extends BaseActivity {
                     discardWorking();
                     finish();
                 })
-                .setNeutralButton(R.string.sqlite_keep_editing, null)
-                .show();
+                .setNeutralButton(R.string.sqlite_keep_editing, null));
     }
 
     private void closeAndFinish() {
@@ -759,11 +760,10 @@ public class KeyValueViewerActivity extends BaseActivity {
     }
 
     private void showError(String message) {
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.database_kv_title)
                 .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
     }
 
     private static String text(EditText input) {

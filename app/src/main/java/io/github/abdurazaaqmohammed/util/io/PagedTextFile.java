@@ -15,9 +15,11 @@ import java.io.Writer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.UUID;
 
 /**
  * Splits a large UTF-8 text file into page files so an editor can load one page
@@ -84,6 +86,10 @@ public final class PagedTextFile {
         if (source == null || !source.isFile()) {
             throw new IOException("Source is not a file: " + source);
         }
+        // Free-space guard (§8.78 deferral, §8.122): the page copies duplicate
+        // the source in the cache, so refuse up front — before touching any
+        // existing session — when the volume cannot hold them.
+        requireUsableSpace(sessionDir, source.length() + 1024 * 1024);
         int size = Math.max(MIN_PAGE_CHARS, pageChars);
         File pagesDir = new File(sessionDir, PAGES_DIR);
         deleteRecursively(pagesDir);
@@ -216,6 +222,61 @@ public final class PagedTextFile {
         }
     }
 
+    /**
+     * Deterministic session key for one source snapshot: SHA-1 hex of
+     * {@code path|size|lastModified}. Stable for an unchanged file, different
+     * when the snapshot changes.
+     */
+    public static String sessionKey(File file) {
+        String key = file.getAbsolutePath() + "|" + file.length() + "|" + file.lastModified();
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-1")
+                    .digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(key.hashCode());
+        }
+    }
+
+    /**
+     * Session directory for a fresh launch: the deterministic
+     * {@link #sessionKey(File)} plus a random suffix, so two simultaneous
+     * instances editing the same file never share page files (the second
+     * {@code create} used to wipe the first instance's pages, and either
+     * finishing deleted the other's session — §8.78 deferral, §8.119).
+     * Restore paths are unaffected: they reopen the exact directory saved
+     * in instance state via {@link #openExisting}/{@link #openIfFresh}.
+     * The trade-off is one orphaned directory per killed process, reclaimed
+     * with the app cache; finished instances delete their own directory.
+     */
+    public static File newSessionDir(File cacheRoot, File source) {
+        return new File(cacheRoot, sessionKey(source) + "-" + UUID.randomUUID());
+    }
+
+    /**
+     * Throws when the filesystem holding {@code dir} (or its nearest existing
+     * ancestor, since session dirs are created lazily) reports fewer than
+     * {@code neededBytes} usable bytes. A reported space of 0 means "unknown"
+     * on some filesystems and is not treated as full.
+     */
+    public static void requireUsableSpace(File dir, long neededBytes) throws IOException {
+        if (neededBytes <= 0) return;
+        File probe = dir;
+        while (probe != null && !probe.exists()) probe = probe.getParentFile();
+        if (probe == null) return;
+        long usable = probe.getUsableSpace();
+        if (usable > 0 && usable < neededBytes) {
+            throw new IOException("Not enough free storage for paged editing: need "
+                    + neededBytes + " bytes, only " + usable + " available on "
+                    + probe.getAbsolutePath());
+        }
+    }
+
     public int pageCount() {
         return linesPerPage.length;
     }
@@ -290,12 +351,17 @@ public final class PagedTextFile {
      * file with a backup so a failed write leaves the original intact.
      */
     public void saveTo(File target) throws IOException {
-        File parent = target.getParentFile();
+        // Write through a symlink to its destination (§8.120): replacing the
+        // link itself would silently turn the user's symlink into a regular
+        // file and orphan the real file. The temp file also lives beside the
+        // *effective* target so the final rename stays on one filesystem.
+        File effective = resolveEffectiveTarget(target);
+        File parent = effective.getParentFile();
         if (parent == null) parent = new File(".");
         if (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
             throw new IOException("Cannot create " + parent);
         }
-        File temp = new File(parent, target.getName() + ".paged-" + System.nanoTime() + ".tmp");
+        File temp = new File(parent, effective.getName() + ".paged-" + System.nanoTime() + ".tmp");
         try {
             try (OutputStream out = new BufferedOutputStream(new FileOutputStream(temp), 64 * 1024)) {
                 if (bom) out.write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
@@ -311,8 +377,8 @@ public final class PagedTextFile {
                 }
                 out.flush();
             }
-            replaceWithBackup(temp, target);
-            if (target.getAbsolutePath().equals(sourcePath)) {
+            replaceWithBackup(temp, effective);
+            if (effective.getAbsolutePath().equals(sourcePath)) {
                 sourceSize = target.length();
                 sourceModified = target.lastModified();
                 try {
@@ -431,6 +497,24 @@ public final class PagedTextFile {
         }
     }
 
+    /**
+     * The file a save should actually replace: {@code target} itself, or —
+     * when it is a symlink — the (normalized, absolute) destination it
+     * points at, so the link and its identity survive the save (§8.120).
+     * A broken symlink resolves to its would-be destination, which the
+     * save then creates (the link becomes valid instead of being replaced).
+     */
+    static File resolveEffectiveTarget(File target) throws IOException {
+        java.nio.file.Path path = target.toPath();
+        if (!java.nio.file.Files.isSymbolicLink(path)) return target;
+        java.nio.file.Path link = java.nio.file.Files.readSymbolicLink(path);
+        java.nio.file.Path resolved = link.isAbsolute() ? link
+                : path.getParent().resolve(link);
+        java.nio.file.Path normalized = resolved.normalize();
+        return normalized.isAbsolute() ? normalized.toFile()
+                : normalized.toAbsolutePath().toFile();
+    }
+
     private static void replaceWithBackup(File temp, File target) throws IOException {
         File backup = null;
         if (target.isFile()) {
@@ -447,9 +531,41 @@ public final class PagedTextFile {
             }
             throw new IOException("Cannot replace " + target);
         }
+        // The replacement was created with default permissions; restore the
+        // original file's mode (and owner/group where the filesystem
+        // supports it) from the backup inode before discarding it (§8.120).
+        if (backup != null) copyIdentity(backup, target);
         if (backup != null && !backup.delete()) {
             //noinspection ResultOfMethodCallIgnored
             backup.deleteOnExit();
+        }
+    }
+
+    /** Best-effort POSIX identity copy; filesystems without POSIX views skip. */
+    private static void copyIdentity(File from, File to) {
+        try {
+            java.nio.file.attribute.PosixFileAttributeView fromView =
+                    java.nio.file.Files.getFileAttributeView(from.toPath(),
+                            java.nio.file.attribute.PosixFileAttributeView.class);
+            java.nio.file.attribute.PosixFileAttributeView toView =
+                    java.nio.file.Files.getFileAttributeView(to.toPath(),
+                            java.nio.file.attribute.PosixFileAttributeView.class);
+            if (fromView == null || toView == null) return;
+            java.nio.file.attribute.PosixFileAttributes attrs = fromView.readAttributes();
+            try {
+                toView.setPermissions(attrs.permissions());
+            } catch (Exception ignored) {
+            }
+            try {
+                toView.setOwner(attrs.owner());
+            } catch (Exception ignored) {
+            }
+            try {
+                toView.setGroup(attrs.group());
+            } catch (Exception ignored) {
+            }
+        } catch (Exception ignored) {
+            // Non-POSIX filesystem (e.g. Windows hosts): identity is best-effort.
         }
     }
 
@@ -471,14 +587,25 @@ public final class PagedTextFile {
 
     /** Recursive delete that tolerates missing entries. */
     public static void deleteRecursively(File file) {
-        if (file == null || !file.exists()) return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) {
-                for (File child : children) deleteRecursively(child);
+        if (file == null) return;
+        java.nio.file.Path path = file.toPath();
+        try {
+            // Unlink symlinks themselves (including dangling ones, whose
+            // java.io.File.delete() can fail) without following them.
+            if (java.nio.file.Files.isSymbolicLink(path)) {
+                java.nio.file.Files.deleteIfExists(path);
+                return;
             }
+            if (!java.nio.file.Files.exists(path)) return;
+            if (java.nio.file.Files.isDirectory(path)) {
+                File[] children = file.listFiles();
+                if (children != null) {
+                    for (File child : children) deleteRecursively(child);
+                }
+            }
+            java.nio.file.Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // Best-effort cleanup: leftovers are reclaimed with the cache.
         }
-        //noinspection ResultOfMethodCallIgnored
-        file.delete();
     }
 }

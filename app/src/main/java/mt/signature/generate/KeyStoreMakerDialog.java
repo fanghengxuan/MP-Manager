@@ -46,7 +46,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -66,6 +65,11 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
+
+import androidx.appcompat.app.AlertDialog;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 import java.io.File;
 
@@ -143,13 +147,13 @@ public class KeyStoreMakerDialog extends DialogFragment {
     @NonNull
     @Override
     public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
-        View view = LayoutInflater.from(getContext()).inflate(R.layout.key_store_maker, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(requireContext());
+        View view = BaseDialog.inflate(builder.getContext(), R.layout.key_store_maker);
         initializeViews(view);
         initializeLogic();
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
         builder.setView(view);
-        builder.setPositiveButton("Generate Key", (dialog, which) -> {
+        builder.setPositiveButton(getString(R.string.keystore_generate_key), (dialog, which) -> {
             generateKeys();
             CompoundButton biometrics = view.findViewById(R.id.cb_save_password);
             boolean useBiometrics = biometrics.isChecked();
@@ -157,7 +161,9 @@ public class KeyStoreMakerDialog extends DialogFragment {
             if(useBiometrics) s.edit().putString("keyPass", PasswordEncryptor.encryptString(keyPass.getText().toString())).apply();
         });
 
-        return builder.create();
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> DialogUtil.keepButtonsHorizontal(dialog));
+        return dialog;
     }
 
     private void initializeViews(View view) {
@@ -185,13 +191,16 @@ public class KeyStoreMakerDialog extends DialogFragment {
 
         ChipGroup rsaGroup = new ChipGroup(requireContext());
         rsaGroup.setSingleSelection(true);
+        float chipMinHeight = 48 * requireContext().getResources().getDisplayMetrics().density;
         Chip rsa2048 = new Chip(requireContext());
         rsa2048.setText(R.string.keystore_rsa_2048);
         rsa2048.setCheckable(true);
+        rsa2048.setChipMinHeight(chipMinHeight);
         rsa2048.setOnClickListener(v -> keySize.setText("2048"));
         Chip rsa4096 = new Chip(requireContext());
         rsa4096.setText(R.string.keystore_rsa_4096);
         rsa4096.setCheckable(true);
+        rsa4096.setChipMinHeight(chipMinHeight);
         rsa4096.setOnClickListener(v -> keySize.setText("4096"));
         rsaGroup.addView(rsa2048);
         rsaGroup.addView(rsa4096);
@@ -308,7 +317,7 @@ public class KeyStoreMakerDialog extends DialogFragment {
         boolean wantBks = generateBKS != null && generateBKS.isChecked();
         if (wantPk8 || wantJks || wantBks) {
             if (key_name.getText().toString().isEmpty()) {
-                textinput_keyName.setError("Error");
+                textinput_keyName.setError(getString(R.string.error));
                 return;
             }
             int parsedSize;
@@ -320,20 +329,20 @@ public class KeyStoreMakerDialog extends DialogFragment {
                 return;
             }
             if (date.getText().toString().isEmpty()) {
-                textinput5.setError("Error");
+                textinput5.setError(getString(R.string.error));
                 return;
             }
             if (commonName.getText().toString().isEmpty()) {
-                textinput6.setError("Error");
+                textinput6.setError(getString(R.string.error));
                 return;
             }
             if (wantJks || wantBks) {
                 if (storePass.getText().toString().isEmpty()) {
-                    textinput2.setError("Error");
+                    textinput2.setError(getString(R.string.error));
                     return;
                 }
                 if (keyPass.getText().toString().isEmpty()) {
-                    textinput3.setError("Error");
+                    textinput3.setError(getString(R.string.error));
                     return;
                 }
             }

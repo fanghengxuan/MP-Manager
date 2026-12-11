@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -44,6 +45,11 @@ import io.github.abdurazaaqmohammed.data.DexWorkspaceStore;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
 import io.github.abdurazaaqmohammed.feature.dex.DexTools;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -86,6 +92,9 @@ public final class ApkEditorSwitcher {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(pad, pad, pad, pad);
+        row.setMinimumHeight((int) (48 * density + 0.5f));
+        row.setFocusable(true);
+        row.setContentDescription(context.getString(titleRes));
         row.setBackgroundColor(bgColor);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -99,6 +108,7 @@ public final class ApkEditorSwitcher {
         ImageView icon = new ImageView(context);
         icon.setImageResource(R.drawable.baseline_home_24);
         icon.setImageTintList(ColorStateList.valueOf(tintColor));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
         iconLp.setMarginEnd(pad);
         row.addView(icon, iconLp);
@@ -106,9 +116,11 @@ public final class ApkEditorSwitcher {
         TextView title = new TextView(context);
         title.setText(titleRes);
         title.setTextColor(tintColor);
+        AppFont.applyTo(title);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return new DrawerSwitchRow(row, icon, title);
     }
@@ -391,20 +403,23 @@ public final class ApkEditorSwitcher {
             return;
         }
 
-        CharSequence[] labels = new CharSequence[entries.size()];
+        List<String> labels = new ArrayList<>(entries.size());
         boolean[] checked = new boolean[entries.size()];
         Arrays.fill(checked, true);
         for (int i = 0; i < entries.size(); i++) {
-            labels[i] = target.archiveFile != null
+            labels.add(target.archiveFile != null
                     ? entries.get(i)
-                    : new File(entries.get(i)).getName();
+                    : new File(entries.get(i)).getName());
         }
 
         final boolean[] launched = new boolean[1];
-        AlertDialog dialog = new MaterialAlertDialogBuilder(arscActivity)
-                .setTitle(R.string.dex_editor_plus)
-                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
-                .setNeutralButton(R.string.menu_select_all, null)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(arscActivity);
+        LinearLayout panel = UiButtons.createMultiChoicePanel(builder.getContext(), labels,
+                checked,
+                arscActivity.getString(R.string.menu_select_all),
+                arscActivity.getString(R.string.invert_selection));
+        builder.setTitle(R.string.dex_editor_plus)
+                .setView(panel)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (d, which) -> {
                     ArrayList<String> selected = new ArrayList<>();
@@ -413,40 +428,20 @@ public final class ApkEditorSwitcher {
                     }
                     if (selected.isEmpty()) {
                         SWITCH_IN_FLIGHT.set(false);
-                        Extensions.showMessage(arscActivity, R.string.translation_select_at_least_one);
+                        MpFeedback.show(arscActivity,
+                                arscActivity.getString(R.string.translation_select_at_least_one), null);
                         return;
                     }
                     launched[0] = true;
                     launchFreshDex(arscActivity, target, selected);
                 })
-                .create();
-        dialog.setOnDismissListener(d -> {
-            if (!launched[0]) {
-                SWITCH_IN_FLIGHT.set(false);
-            }
-        });
-        dialog.setOnShowListener(d -> {
-            Button selectAllBtn = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
-            if (selectAllBtn != null) {
-                selectAllBtn.setOnClickListener(v -> {
-                    boolean allChecked = true;
-                    for (boolean c : checked) {
-                        if (!c) {
-                            allChecked = false;
-                            break;
-                        }
-                    }
-                    boolean next = !allChecked;
-                    ListView lv = dialog.getListView();
-                    for (int i = 0; i < checked.length; i++) {
-                        checked[i] = next;
-                        if (lv != null) lv.setItemChecked(i, next);
+                .setOnDismissListener(d -> {
+                    if (!launched[0]) {
+                        SWITCH_IN_FLIGHT.set(false);
                     }
                 });
-            }
-        });
         try {
-            dialog.show();
+            DialogUtil.showHorizontal(builder);
         } catch (Exception e) {
             SWITCH_IN_FLIGHT.set(false);
             new ErrorUtil(arscActivity).showError(e);

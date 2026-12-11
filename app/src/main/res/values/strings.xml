@@ -303,6 +303,7 @@
     <string name="goto_offset">Go to offset</string>
     <string name="revert_changes">Revert changes</string>
     <string name="search">Search</string>
+    <string name="copy">Copy</string>
     <string name="select_for_batch">Select for batch</string>
     <string name="resolution">Resolution</string>
     <string name="properties">Properties</string>
@@ -313,13 +314,32 @@
     <string name="archive_integrity_title">Archive integrity</string>
     <string name="archive_integrity_testing">Checking %1$s…</string>
     <string name="archive_integrity_checking_entry">Checking %1$s…</string>
-    <string name="archive_integrity_summary_ok">%1$d entries verified, %2$s read in %3$s</string>
-    <string name="archive_integrity_summary_bad">%1$d of %2$d entries failed, %3$s read in %4$s</string>
+    <plurals name="archive_integrity_summary_ok">
+        <item quantity="one">%1$d entry verified, %2$s read in %3$s</item>
+        <item quantity="other">%1$d entries verified, %2$s read in %3$s</item>
+    </plurals>
+    <plurals name="archive_integrity_summary_bad">
+        <item quantity="one">%1$d of %2$d entry failed, %3$s read in %4$s</item>
+        <item quantity="other">%1$d of %2$d entries failed, %3$s read in %4$s</item>
+    </plurals>
     <string name="archive_integrity_summary_fatal">The archive container could not be read (%1$s).</string>
-    <string name="archive_integrity_summary_cancelled">Check cancelled after %1$d entries.</string>
+    <plurals name="archive_integrity_summary_cancelled">
+        <item quantity="one">Check cancelled after %1$d entry.</item>
+        <item quantity="other">Check cancelled after %1$d entries.</item>
+    </plurals>
     <string name="archive_integrity_copy_report">Copy report</string>
     <string name="archive_integrity_failed_generic">The integrity check stopped unexpectedly.</string>
-    <string name="archive_integrity_more_failed">…and %1$d more failed entries</string>
+    <plurals name="archive_integrity_more_failed">
+        <item quantity="one">…and %1$d more failed entry</item>
+        <item quantity="other">…and %1$d more failed entries</item>
+    </plurals>
+    <string name="archive_integrity_duration">%1$.1fs</string>
+    <string name="archive_integrity_report_ok">OK   </string>
+    <string name="archive_integrity_report_failed">FAIL </string>
+    <plurals name="archive_integrity_report_truncated">
+        <item quantity="one">... report truncated: showing %1$d of %2$d entry (%3$d failed).\n</item>
+        <item quantity="other">... report truncated: showing %1$d of %2$d entries (%3$d failed).\n</item>
+    </plurals>
     <string name="checksums_of">Checksums of %1$s</string>
     <string name="verify_checksum_title">Verify %1$s</string>
     <string name="verify_checksum_pass">Valid</string>
@@ -458,6 +478,12 @@
     <string name="file_modified">File modified</string>
     <string name="create">Create</string>
     <string name="build_options">Build Options</string>
+    <string name="build_extract_default">Default</string>
+    <string name="build_extract_none">None</string>
+    <string name="build_false">False</string>
+    <string name="build_true">True</string>
+    <string name="build_dex_lib_internal">Internal (REAndroid)</string>
+    <string name="build_dex_lib_developer">developer-krushna</string>
     <string name="root_mode_is_disabled">Root mode is disabled</string>
     <string name="reboot">Reboot</string>
     <string name="reboot_recovery">Reboot Recovery</string>
@@ -1620,6 +1646,17 @@ Strings are sent to the external service you configured.</string>
     <string name="key_alias_unreadable">Could not read aliases: %1$s</string>
     <string name="signing_profile_key_missing">Choose an existing key file first</string>
     <string name="signing_profile_not_saved">Profile is not saved yet</string>
+    <string name="signing_export">Export</string>
+    <string name="signing_import">Import key</string>
+    <string name="signing_export_title">Export signing material</string>
+    <string name="signing_export_pass">Passphrase for the exported PKCS#12 file</string>
+    <string name="signing_export_short_pass">Use at least 6 characters</string>
+    <string name="signing_export_done">Exported %1$s into the keys folder</string>
+    <string name="signing_export_failed">Export failed: %1$s</string>
+    <string name="signing_import_title">Import signing key</string>
+    <string name="signing_import_pass">Store passphrase</string>
+    <string name="signing_import_done">Imported %1$s and saved a profile</string>
+    <string name="signing_import_failed">Import failed: %1$s</string>
     <string name="sig_auth_error">Authentication error: %1$s</string>
     <string name="sig_auth_ok">Authentication succeeded!</string>
     <string name="sig_auth_failed">Authentication failed</string>
@@ -2730,6 +2767,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="sqlite_passphrase_hint">Passphrase</string>
     <string name="sqlite_passphrase_message">This file is encrypted with SQLCipher. Enter the passphrase used to create it. The key is only kept in memory for this session.</string>
     <string name="sqlite_unlock">Unlock</string>
+    <string name="sqlite_passphrase_empty">Enter the passphrase</string>
     <string name="sqlite_retry_password">Try again</string>
     <string name="sqlite_wrong_passphrase">The passphrase did not open this database.</string>
     <string name="sqlite_object_read_only">This object is read-only</string>
@@ -3502,6 +3540,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="dex_rename_no_classes">No classes found under this package</string>
     <string name="dex_rename_exists">Target class already exists: %1$s</string>
     <string name="dex_rename_processing">Renaming...</string>
+    <string name="dex_add_package_name">Package name</string>
+    <string name="dex_add_class_name">Class name</string>
+    <string name="dex_class_name_empty">Class name cannot be empty</string>
+    <string name="dex_browse_smali">Browse Smali</string>
+    <string name="dex_select_smali_title">Select Smali File, Folder, or Zip</string>
+    <string name="dex_adding_class">Adding class...</string>
     <string name="dex_rename_result_fmt">Total replaced %1$d times in %2$d classes.</string>
     <string name="dex_rename_target_failed">Rename aborted because renamed class failed to assemble:\n%1$s</string>
     <string name="editor_status_jump_title">Jump to line</string>
@@ -3510,6 +3554,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="font_metrics_preview_fmt">Preview %1$dsp | top: %2$.1f  ascent: %3$.1f  descent: %4$.1f  bottom: %5$.1f  leading: %6$.1f</string>
     <string name="font_metrics_sfnt_fmt">%1$s · %2$d tables · %3$d UPM · hhea(%4$d / %5$d / gap %6$d)</string>
     <string name="class_viewer">Class viewer</string>
+    <string name="class_file_text_truncated">… (output truncated for preview)</string>
     <string name="class_file_loading">Reading class file…</string>
     <string name="class_file_unreadable">Cannot read class file: %1$s</string>
     <string name="class_menu_copy">Copy class info</string>
@@ -3528,7 +3573,8 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="nine_patch_title">Nine-patch regions</string>
     <string name="nine_patch_edit_regions">Edit stretch regions</string>
     <string name="nine_patch_edit_image">Crop / adjust image</string>
-    <string name="nine_patch_hint">Tap the image to add a stretch line; tap near a line to remove it.</string>
+    <string name="nine_patch_hint">Tap the image to add a stretch line; tap near a line to remove it. With the image focused, arrow keys move the line, Enter toggles it, and Delete removes the nearest line.</string>
+    <string name="nine_patch_canvas_description">Nine-patch canvas, %1$s axis. X divs: %2$d, Y divs: %3$d. Arrow keys move the editing line, Enter adds or removes a line, Delete removes the nearest line.</string>
     <string name="nine_patch_axis_x">X stretch</string>
     <string name="nine_patch_axis_y">Y stretch</string>
     <string name="nine_patch_summary">X divs: %1$d · Y divs: %2$d</string>

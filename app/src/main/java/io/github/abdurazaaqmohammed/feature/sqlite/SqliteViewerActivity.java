@@ -18,14 +18,12 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
@@ -47,6 +45,11 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -802,11 +805,10 @@ public class SqliteViewerActivity extends BaseActivity {
                     } else if (passphrase != null) {
                         showOpenFailure(message);
                     } else {
-                        new MaterialAlertDialogBuilder(this)
+                        DialogUtil.showHorizontal(BaseDialog.builder(this)
                                 .setTitle(R.string.sqlite_viewer)
                                 .setMessage(message)
-                                .setPositiveButton(android.R.string.ok, (d, w) -> finish())
-                                .show();
+                                .setPositiveButton(android.R.string.ok, (d, w) -> finish()));
                     }
                 });
             }
@@ -815,44 +817,51 @@ public class SqliteViewerActivity extends BaseActivity {
 
     /** Asks for the SQLCipher key; the working copy stays encrypted on disk. */
     private void promptPassphrase(@Nullable String error) {
-        TextInputLayout layout = new TextInputLayout(this);
-        layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        layout.setHint(getString(R.string.sqlite_passphrase_hint));
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+        TextInputLayout layout = MpFields.outlinedText(dialogContext,
+                getString(R.string.sqlite_passphrase_hint), null, false);
         layout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
         int pad = dp(20);
         layout.setPadding(pad, dp(8), pad, 0);
-        EditText input = new EditText(this);
+        TextInputEditText input = (TextInputEditText) layout.getEditText();
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        layout.addView(input, matchWrap());
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.sqlite_passphrase_title)
+        builder.setTitle(R.string.sqlite_passphrase_title)
                 .setView(layout)
-                .setPositiveButton(R.string.sqlite_unlock, (d, w) -> {
-                    passphrase = input.getText().toString();
-                    openDatabase();
-                })
+                .setPositiveButton(R.string.sqlite_unlock, null)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> finish());
         if (error != null) builder.setMessage(error);
         else if (hintedEncrypted) builder.setMessage(R.string.sqlite_passphrase_message);
-        builder.show();
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        // Keep-open on an empty passphrase so the draft entry is not lost (§8.157).
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String entered = input.getText().toString();
+            if (entered.isEmpty()) {
+                MpFields.setError(layout, getString(R.string.sqlite_passphrase_empty));
+                return;
+            }
+            MpFields.setError(layout, null);
+            passphrase = entered;
+            dialog.dismiss();
+            openDatabase();
+        });
     }
 
     private void showOpenFailure(String message) {
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_viewer)
                 .setMessage(message)
                 .setPositiveButton(R.string.sqlite_retry_password, (d, w) -> {
                     passphrase = null;
                     promptPassphrase(getString(R.string.sqlite_wrong_passphrase));
                 })
-                .setNegativeButton(android.R.string.cancel, (d, w) -> finish())
-                .show();
+                .setNegativeButton(android.R.string.cancel, (d, w) -> finish()));
     }
 
     private void showDependencyFailure(SqlCipherLibraries.UnavailableException failure) {
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_cipher_title)
                 .setMessage(messageOf(failure))
                 .setNegativeButton(android.R.string.cancel, (d, w) -> finish());
@@ -861,7 +870,7 @@ public class SqliteViewerActivity extends BaseActivity {
         } else {
             builder.setPositiveButton(android.R.string.ok, (d, w) -> finish());
         }
-        builder.show();
+        DialogUtil.showHorizontal(builder);
     }
 
     private static Throwable causeOf(Throwable throwable) {
@@ -904,24 +913,29 @@ public class SqliteViewerActivity extends BaseActivity {
     private void showDependencyProgress(String status, long bytes, long total) {
         if (isFinishing() || isDestroyed()) return;
         if (dependencyDialog == null) {
-            LinearLayout box = new LinearLayout(this);
+            MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+            Context dialogContext = builder.getContext();
+            LinearLayout box = new LinearLayout(dialogContext);
             box.setOrientation(LinearLayout.VERTICAL);
             int pad = dp(24);
             box.setPadding(pad, dp(8), pad, 0);
-            dependencyLabel = new TextView(this);
+            dependencyLabel = new TextView(dialogContext);
             dependencyLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            AppFont.applyTo(dependencyLabel);
             box.addView(dependencyLabel, matchWrap());
-            dependencyBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            dependencyBar = new ProgressBar(dialogContext, null, android.R.attr.progressBarStyleHorizontal);
             dependencyBar.setIndeterminate(true);
             LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             barParams.topMargin = dp(16);
             box.addView(dependencyBar, barParams);
-            dependencyDialog = new MaterialAlertDialogBuilder(this)
+            dependencyDialog = builder
                     .setTitle(R.string.sqlite_cipher_title)
                     .setView(box)
                     .setCancelable(false)
-                    .show();
+                    .create();
+            dependencyDialog.show();
+            DialogUtil.keepButtonsHorizontal(dependencyDialog);
         }
         if (dependencyLabel != null && status != null) dependencyLabel.setText(status);
         if (dependencyBar != null) {
@@ -1370,14 +1384,13 @@ public class SqliteViewerActivity extends BaseActivity {
                     R.plurals.sqlite_structure_summary, info.columns.size(), info.columns.size());
             if (table != null && info.name.equals(table.name)) checked = i;
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_choose_table)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
                     selectTable(tables.get(which));
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void selectTable(TableInfo selected) {
@@ -1408,10 +1421,12 @@ public class SqliteViewerActivity extends BaseActivity {
             return;
         }
 
-        Field field = field(column.name + " · " + column.typeLabel(),
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        Field field = field(dialogContext, column.name + " · " + column.typeLabel(),
                 cell.isNull() ? "" : cell.text, true);
 
-        Spinner mode = new Spinner(this);
         String[] modes = {
                 getString(R.string.sqlite_type_auto),
                 getString(R.string.sqlite_type_text),
@@ -1419,26 +1434,21 @@ public class SqliteViewerActivity extends BaseActivity {
                 getString(R.string.sqlite_type_real),
                 getString(R.string.sqlite_type_null)
         };
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, modes);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        mode.setAdapter(adapter);
+        int[] selectedMode = {0};
+        TextInputLayout modeSelect = MpFields.exposedSelect(dialogContext,
+                getString(R.string.sqlite_store_as), modes, 0,
+                index -> selectedMode[0] = index);
 
-        LinearLayout content = new LinearLayout(this);
+        LinearLayout content = new LinearLayout(dialogContext);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24), dp(8), dp(24), 0);
 
-        TextView modeLabel = new TextView(this);
-        modeLabel.setText(R.string.sqlite_store_as);
-        modeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        modeLabel.setAlpha(0.75f);
-        content.addView(modeLabel, matchWrap());
-        content.addView(mode, matchWrap());
+        content.addView(modeSelect, matchWrap());
         LinearLayout.LayoutParams fieldLp = new LinearLayout.LayoutParams(match(), wrap());
         fieldLp.topMargin = dp(10);
         content.addView(field.layout, fieldLp);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(getString(R.string.sqlite_edit_cell, column.name))
                 .setView(content)
                 .setPositiveButton(R.string.save, null)
@@ -1448,7 +1458,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
-                    int selected = mode.getSelectedItemPosition();
+                    int selected = selectedMode[0];
                     if (selected == 4) {
                         dialog.dismiss();
                         applyCell(reference, column, null);
@@ -1464,6 +1474,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     applyCell(reference, column, value);
                 }));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private void applyCell(RowKeyRef reference, SqliteEditor.Column column, @Nullable Object value) {
@@ -1524,24 +1535,24 @@ public class SqliteViewerActivity extends BaseActivity {
     private void showBlobDialog(RowKeyRef reference, SqliteEditor.Column column,
                                 @Nullable byte[] bytes) {
         int length = bytes == null ? 0 : bytes.length;
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
         if (length > MAX_BLOB_EDIT) {
-            new MaterialAlertDialogBuilder(this)
+            DialogUtil.showHorizontal(builder
                     .setTitle(getString(R.string.sqlite_edit_cell, column.name))
                     .setMessage(getString(R.string.sqlite_blob_too_large,
                             SqliteSqlUtils.formatBytes(length),
                             SqliteSqlUtils.formatBytes(MAX_BLOB_EDIT)))
                     .setPositiveButton(R.string.sqlite_type_null,
                             (d, w) -> applyCell(reference, column, null))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null));
             return;
         }
 
-        TextInputLayout layout = new TextInputLayout(this);
-        layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        layout.setHint(getString(R.string.sqlite_blob_hint,
-                SqliteSqlUtils.formatBytes(length)));
-        TextInputEditText input = new TextInputEditText(this);
+        TextInputLayout layout = MpFields.outlinedText(dialogContext,
+                getString(R.string.sqlite_blob_hint,
+                        SqliteSqlUtils.formatBytes(length)), null, true);
+        TextInputEditText input = (TextInputEditText) layout.getEditText();
         input.setTypeface(Typeface.MONOSPACE);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setMinLines(4);
@@ -1549,12 +1560,11 @@ public class SqliteViewerActivity extends BaseActivity {
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         if (length > 0) input.setText(SqliteSqlUtils.hex(bytes));
-        layout.addView(input);
         layout.setHelperText(getString(R.string.sqlite_blob_bytes, length));
         int pad = dp(20);
         layout.setPadding(pad, dp(8), pad, 0);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(getString(R.string.sqlite_edit_cell, column.name))
                 .setView(layout)
                 .setPositiveButton(R.string.save, null)
@@ -1574,6 +1584,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     applyCell(reference, column, parsed);
                 }));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     // ------------------------------------------------------------------ tools
@@ -1586,7 +1597,7 @@ public class SqliteViewerActivity extends BaseActivity {
                 getString(R.string.sqlite_export_sql),
                 getString(R.string.sqlite_import_csv),
                 getString(R.string.sqlite_restore_backup)};
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_tools)
                 .setItems(actions, (d, which) -> {
                     if (which == 0) runIntegrityCheck();
@@ -1595,8 +1606,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     else if (which == 3) startExport(EXPORT_SQL);
                     else if (which == 4) startImport();
                     else showRestorePoints();
-                })
-                .show();
+                }));
     }
 
     private void runIntegrityCheck() {
@@ -1610,15 +1620,14 @@ public class SqliteViewerActivity extends BaseActivity {
                 AppExecutors.runOnUiIfAlive(this, () -> {
                     setBusy(false);
                     boolean ok = problems.isEmpty();
-                    new MaterialAlertDialogBuilder(this)
+                    DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(R.string.sqlite_integrity_check)
                             .setMessage(ok
                                     ? getString(R.string.sqlite_integrity_ok)
                                     : getString(R.string.sqlite_integrity_problems,
                                     problems.size(),
                                     android.text.TextUtils.join("\n", problems)))
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                            .setPositiveButton(android.R.string.ok, null));
                 });
             } catch (Exception e) {
                 String message = messageOf(e);
@@ -1654,28 +1663,26 @@ public class SqliteViewerActivity extends BaseActivity {
         for (int i = 0; i < sizes.length; i++) {
             labels[i] = getString(R.string.sqlite_page_size_format, sizes[i]);
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_page_size_title)
                 .setItems(labels, (d, which) -> {
                     if (sizes[which] == pageSize) return;
                     pageSize = sizes[which];
                     pageIndex = 0;
                     loadPage();
-                })
-                .show();
+                }));
     }
 
     private void chooseDelimiter(Runnable next) {
         String[] options = {getString(R.string.sqlite_delimiter_comma),
                 getString(R.string.sqlite_delimiter_semicolon),
                 getString(R.string.sqlite_delimiter_tab)};
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_delimiter_title)
                 .setItems(options, (d, which) -> {
                     delimiter = which == 0 ? ',' : which == 1 ? ';' : '\t';
                     next.run();
-                })
-                .show();
+                }));
     }
 
     private void onExportUri(@Nullable android.net.Uri uri) {
@@ -1787,14 +1794,13 @@ public class SqliteViewerActivity extends BaseActivity {
                     + format.format(new java.util.Date(backup.lastModified()))
                     + "  ·  " + SqliteSqlUtils.formatBytes(backup.length());
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_restore_title)
-                .setItems(labels, (d, which) -> confirmRestore(backups.get(which)))
-                .show();
+                .setItems(labels, (d, which) -> confirmRestore(backups.get(which))));
     }
 
     private void confirmRestore(File backup) {
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_restore_title)
                 .setMessage(getString(R.string.sqlite_restore_message, backup.getName()))
                 .setPositiveButton(R.string.sqlite_restore_backup, (d, w) -> {
@@ -1825,8 +1831,7 @@ public class SqliteViewerActivity extends BaseActivity {
                         });
                     });
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     /**
@@ -1951,7 +1956,7 @@ public class SqliteViewerActivity extends BaseActivity {
         String title = reference.key == null || !reference.key.usesRowId()
                 ? getString(R.string.sqlite_row_title_generic)
                 : getString(R.string.sqlite_row_title, String.valueOf(reference.key.rowId));
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(title)
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     String choice = options.get(which);
@@ -1969,8 +1974,7 @@ public class SqliteViewerActivity extends BaseActivity {
                                 getString(R.string.sqlite_copied_insert));
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void duplicateRow(RowKeyRef reference) {
@@ -2000,12 +2004,11 @@ public class SqliteViewerActivity extends BaseActivity {
 
     private void confirmDeleteRow(RowKeyRef reference) {
         if (reference.key == null) return;
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_delete_row)
                 .setMessage(R.string.sqlite_delete_row_confirm)
                 .setPositiveButton(R.string.delete, (d, w) -> deleteRow(reference))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private void deleteRow(RowKeyRef reference) {
@@ -2054,8 +2057,11 @@ public class SqliteViewerActivity extends BaseActivity {
             }
         }
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout form = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        ScrollView scroll = new ScrollView(dialogContext);
+        LinearLayout form = new LinearLayout(dialogContext);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(8), dp(24), 0);
         scroll.addView(form, matchWrap());
@@ -2066,23 +2072,24 @@ public class SqliteViewerActivity extends BaseActivity {
             Cell cell = current.get(column.name);
             boolean blob = (cell != null && cell.isBlob()) || column.isBlobType();
 
-            TextView label = new TextView(this);
+            TextView label = new TextView(dialogContext);
             label.setText(column.name + " · " + column.describe());
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             label.setAlpha(0.75f);
+            AppFont.applyTo(label);
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(match(), wrap());
             labelLp.topMargin = dp(10);
             form.addView(label, labelLp);
 
-            Field field = field("", blob ? cell.text :
+            Field field = field(dialogContext, "", blob ? cell.text :
                     (cell == null || cell.isNull() ? "" : cell.text), false);
             if (blob) field.input.setEnabled(false);
 
-            MaterialCheckBox nullBox = new MaterialCheckBox(this);
-            nullBox.setText(R.string.sqlite_null_checkbox);
-            nullBox.setChecked(cell != null && cell.isNull());
+            MaterialCheckBox nullBox = MpFields.checkBox(dialogContext,
+                    dialogContext.getString(R.string.sqlite_null_checkbox),
+                    cell != null && cell.isNull(), null);
 
-            LinearLayout row = new LinearLayout(this);
+            LinearLayout row = new LinearLayout(dialogContext);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(field.layout, new LinearLayout.LayoutParams(0, wrap(), 1f));
@@ -2091,7 +2098,7 @@ public class SqliteViewerActivity extends BaseActivity {
             fields.add(new FormField(column, field, nullBox, blob));
         }
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(key == null ? R.string.sqlite_add_row : R.string.sqlite_edit_row)
                 .setView(scroll)
                 .setPositiveButton(R.string.save, null)
@@ -2124,6 +2131,7 @@ public class SqliteViewerActivity extends BaseActivity {
                     }
                 }));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private void insertRow(Map<String, Object> values) {
@@ -2344,11 +2352,12 @@ public class SqliteViewerActivity extends BaseActivity {
             return;
         }
         setBusy(true);
-        AlertDialog saving = new MaterialAlertDialogBuilder(this)
+        AlertDialog saving = BaseDialog.builder(this)
                 .setMessage(R.string.sqlite_saving)
                 .setCancelable(false)
                 .create();
         saving.show();
+        DialogUtil.keepButtonsHorizontal(saving);
 
         final boolean backup = UiPrefs.genBackup(this);
         dbExecutor.execute(() -> {
@@ -2406,11 +2415,10 @@ public class SqliteViewerActivity extends BaseActivity {
                     }
                 } else {
                     updateSaveState();
-                    new MaterialAlertDialogBuilder(this)
+                    DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(R.string.sqlite_save_failed)
                             .setMessage(error == null ? "" : error)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                            .setPositiveButton(android.R.string.ok, null));
                 }
             });
         });
@@ -2422,13 +2430,12 @@ public class SqliteViewerActivity extends BaseActivity {
             finish();
             return;
         }
-        new MaterialAlertDialogBuilder(this)
+        DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.sqlite_leave_title)
                 .setMessage(R.string.sqlite_leave_message)
                 .setPositiveButton(R.string.save, (d, w) -> saveDatabase(true))
                 .setNegativeButton(R.string.sqlite_discard, (d, w) -> finish())
-                .setNeutralButton(R.string.sqlite_keep_editing, null)
-                .show();
+                .setNeutralButton(R.string.sqlite_keep_editing, null));
     }
 
     private void updateSaveState() {
@@ -2474,16 +2481,14 @@ public class SqliteViewerActivity extends BaseActivity {
         mainHandler.postDelayed(pendingSearch, 320);
     }
 
-    private Field field(String hint, String value, boolean multiline) {
+    private Field field(Context context, String hint, String value, boolean multiline) {
         Field field = new Field();
-        field.layout = new TextInputLayout(this);
-        field.layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        if (!hint.isEmpty()) field.layout.setHint(hint);
-        field.input = new TextInputEditText(this);
+        field.layout = MpFields.outlinedText(context,
+                hint.isEmpty() ? null : hint, null, multiline);
+        field.input = (TextInputEditText) field.layout.getEditText();
         field.input.setText(value);
         field.input.setSingleLine(!multiline);
         if (multiline) field.input.setMinLines(2);
-        field.layout.addView(field.input, matchWrap());
         return field;
     }
 

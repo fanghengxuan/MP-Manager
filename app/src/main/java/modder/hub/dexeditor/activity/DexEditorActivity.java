@@ -84,6 +84,10 @@ import androidx.appcompat.app.AlertDialog;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.SwitchCompat;
@@ -105,6 +109,7 @@ import androidx.lifecycle.ViewModel;
 import com.android.tools.smali.smali2.Smali;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
@@ -124,7 +129,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.DexEditorSession;
@@ -2948,31 +2952,37 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public void showStringEditDialog(final StringAdapter adapter, final View btnApply, final String original) {
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
         // MT translation-mode style: the original string is shown read-only on
         // top, the editable field below holds the translation.
-        final TextView originalView = new TextView(this);
+        final TextView originalView = new TextView(dialogContext);
         originalView.setText(original);
         originalView.setTextIsSelectable(true);
         originalView.setTextColor(onSurfaceColor());
+        AppFont.applyTo(originalView);
         int textPad = (int) getDip(6);
         originalView.setPadding(textPad, textPad, textPad, textPad);
 
-        final EditText editText = new EditText(this);
+        TextInputLayout editBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.edit_string), null, true);
+        editBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextInputEditText editText = (TextInputEditText) editBox.getEditText();
         editText.setText(adapter.getPendingValue(original));
         editText.setSelection(editText.getText().length());
-        ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editText.setLayoutParams(params);
-        editText.setGravity(Gravity.TOP);
 
         int pad = (int) getDip(16);
-        LinearLayout container = new LinearLayout(this);
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(pad, pad, pad, pad);
         container.addView(originalView);
-        container.addView(UiFields.wrap(this, editText, getString(R.string.edit_string), 0));
-        container.setLayoutParams(params);
+        container.addView(editBox);
+        container.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        final AlertDialog dialog = builder
                 .setTitle(R.string.edit_string)
                 .setView(container)
                 .setPositiveButton(android.R.string.ok, null)
@@ -2997,44 +3007,47 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public AlertDialog showStringFilterDialog(final StringAdapter adapter) {
-        final EditText editText = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        TextInputLayout filterBox = MpFields.outlinedText(dialogContext, null,
+                getString(R.string.type_to_filter), false);
+        filterBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextInputEditText editText = (TextInputEditText) filterBox.getEditText();
         editText.setId(R.id.dex_strings_filter_input);
-        ViewGroup.LayoutParams params = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        editText.setLayoutParams(params);
-        editText.setHint(R.string.type_to_filter);
         if (adapter.getCurrentFilter() != null) editText.setText(adapter.getCurrentFilter());
 
         int pad = (int) getDip(16);
-        LinearLayout container = new LinearLayout(this);
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(pad, pad, pad, pad);
-        container.setLayoutParams(params);
-        TextInputLayout filterBox = UiFields.wrap(this, editText, null, 0);
+        container.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         container.addView(filterBox);
 
         // Match case / regex / exactly match, like the other search dialogs of the app.
         SharedPreferences searchPrefs = getSharedPreferences("search_prefs", MODE_PRIVATE);
         StringAdapter.FilterSpec current = adapter.getCurrentSpec();
-        CheckBox cbMatchCase = new CheckBox(this);
-        cbMatchCase.setText(R.string.match_case);
-        CheckBox cbRegex = new CheckBox(this);
-        cbRegex.setText(R.string.regex);
-        CheckBox cbExactlyMatch = new CheckBox(this);
-        cbExactlyMatch.setText(R.string.exactly_match);
+        boolean matchCase = searchPrefs.getBoolean("strings_filter_match_case", false);
+        boolean regex = searchPrefs.getBoolean("strings_filter_regex", false);
+        boolean exactlyMatch = searchPrefs.getBoolean("strings_filter_exactly_match", false);
         if (current != null && current.active && (current.matchCase || current.regex || current.exact)) {
-            cbMatchCase.setChecked(current.matchCase);
-            cbRegex.setChecked(current.regex);
-            cbExactlyMatch.setChecked(current.exact);
-        } else {
-            cbMatchCase.setChecked(searchPrefs.getBoolean("strings_filter_match_case", false));
-            cbRegex.setChecked(searchPrefs.getBoolean("strings_filter_regex", false));
-            cbExactlyMatch.setChecked(searchPrefs.getBoolean("strings_filter_exactly_match", false));
+            matchCase = current.matchCase;
+            regex = current.regex;
+            exactlyMatch = current.exact;
         }
+        MaterialCheckBox cbMatchCase = MpFields.checkBox(dialogContext,
+                getString(R.string.match_case), matchCase, null);
+        MaterialCheckBox cbRegex = MpFields.checkBox(dialogContext,
+                getString(R.string.regex), regex, null);
+        MaterialCheckBox cbExactlyMatch = MpFields.checkBox(dialogContext,
+                getString(R.string.exactly_match), exactlyMatch, null);
         container.addView(cbMatchCase);
         container.addView(cbRegex);
         container.addView(cbExactlyMatch);
 
-        AlertDialog filterDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog filterDialog = builder
                 .setTitle(R.string.filter_strings)
                 .setView(container)
                 .setPositiveButton(R.string.apply, null)
@@ -3052,7 +3065,7 @@ public class DexEditorActivity extends BaseActivity {
             if (cbRegex.isChecked() && !filter.isEmpty()) {
                 String regexError = RegexGuard.validate(filter, cbMatchCase.isChecked());
                 if (regexError != null) {
-                    Extensions.showMessage(this, regexError);
+                    MpFeedback.show(this, regexError, null);
                     return;
                 }
             }
@@ -3076,26 +3089,30 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public void showStringReplaceAllDialog() {
-        LinearLayout container = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout container = new LinearLayout(dialogContext);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) getDip(16);
         container.setPadding(pad, pad, pad, pad);
 
-        final EditText etFind = new EditText(this);
-        etFind.setHint(R.string.find);
-        final EditText etReplace = new EditText(this);
-        etReplace.setHint(R.string.replace_with);
-        final SwitchCompat swMatchCase = new SwitchCompat(this);
-        swMatchCase.setText(R.string.match_case);
-        swMatchCase.setChecked(getSharedPreferences("search_prefs", MODE_PRIVATE)
-                .getBoolean("strings_replace_all_match_case", true));
+        TextInputLayout findBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.find), null, false);
+        final TextInputEditText etFind = (TextInputEditText) findBox.getEditText();
+        TextInputLayout replaceBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.replace_with), null, false);
+        final TextInputEditText etReplace = (TextInputEditText) replaceBox.getEditText();
+        final com.google.android.material.materialswitch.MaterialSwitch swMatchCase =
+                MpFields.switchControl(dialogContext, getString(R.string.match_case),
+                        getSharedPreferences("search_prefs", MODE_PRIVATE)
+                                .getBoolean("strings_replace_all_match_case", true), null);
 
-        TextInputLayout findBox = UiFields.wrap(this, etFind, null, 0);
         container.addView(findBox);
-        container.addView(UiFields.wrap(this, etReplace, null, 0));
+        container.addView(replaceBox);
         container.addView(swMatchCase);
 
-        AlertDialog replaceAllDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog replaceAllDialog = builder
                 .setTitle(R.string.replace_in_all_strings)
                 .setView(container)
                 .setPositiveButton(R.string.replace, (d, w) -> {
@@ -3835,34 +3852,43 @@ public class DexEditorActivity extends BaseActivity {
                 if (lastSlash > 0) defaultPkg = full.substring(0, lastSlash).replace('/', '.');
             }
         }
-        LinearLayout layout = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout layout = new LinearLayout(dialogContext);
         layout.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density + 0.5f);
         layout.setPadding(pad, pad / 2, pad, 0);
 
-        TextInputLayout pkgBox = UiFields.box(this, "Package name");
-        EditText etPkg = UiFields.field(pkgBox, InputType.TYPE_CLASS_TEXT);
+        TextInputLayout pkgBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.dex_add_package_name), null, false);
+        pkgBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText etPkg = (TextInputEditText) pkgBox.getEditText();
+        etPkg.setInputType(InputType.TYPE_CLASS_TEXT);
         etPkg.setText(defaultPkg);
         layout.addView(pkgBox);
 
-        LinearLayout classRow = new LinearLayout(this);
+        LinearLayout classRow = new LinearLayout(dialogContext);
         classRow.setOrientation(LinearLayout.HORIZONTAL);
         classRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextInputLayout classBox = UiFields.box(this, "Class name");
-        EditText etClass = UiFields.field(classBox, InputType.TYPE_CLASS_TEXT);
+        TextInputLayout classBox = MpFields.outlinedText(dialogContext,
+                getString(R.string.dex_add_class_name), null, false);
+        EditText etClass = (TextInputEditText) classBox.getEditText();
+        etClass.setInputType(InputType.TYPE_CLASS_TEXT);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         classBox.setLayoutParams(boxLp);
         classRow.addView(classBox);
 
-        ImageView browseBtn = new ImageView(this);
-        int btnPad = (int) (10 * getResources().getDisplayMetrics().density + 0.5f);
+        ImageView browseBtn = new ImageView(dialogContext);
+        int btnPad = (int) (12 * getResources().getDisplayMetrics().density + 0.5f);
         browseBtn.setPadding(btnPad, btnPad, btnPad, btnPad);
         browseBtn.setImageResource(R.drawable.folder_24px);
         TypedValue outValue = new TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+        dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
         browseBtn.setBackgroundResource(outValue.resourceId);
-        browseBtn.setContentDescription("Browse Smali");
+        browseBtn.setContentDescription(getString(R.string.dex_browse_smali));
 
         AlertDialog[] addDialogHolder = new AlertDialog[1];
         browseBtn.setOnClickListener(v -> {
@@ -3872,7 +3898,7 @@ public class DexEditorActivity extends BaseActivity {
             props.extensions = new String[]{".smali", ".zip", ".apk", ".jar"};
             props.preferenceKey = "dex_add_browse";
             FilePickerDialog picker = new FilePickerDialog(DexEditorActivity.this, props);
-            picker.setTitle("Select Smali File, Folder, or Zip");
+            picker.setTitle(getString(R.string.dex_select_smali_title));
             picker.setDialogSelectionListener(files -> {
                 if (files == null || files.length == 0) return;
                 if (addDialogHolder[0] != null && addDialogHolder[0].isShowing()) {
@@ -3887,22 +3913,21 @@ public class DexEditorActivity extends BaseActivity {
 
         layout.addView(classRow);
 
-        addDialogHolder[0] = new MaterialAlertDialogBuilder(this)
-                .setTitle("Add")
+        addDialogHolder[0] = DialogUtil.showHorizontal(builder
+                .setTitle(R.string.add)
                 .setView(layout)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     String pkg = etPkg.getText() != null ? etPkg.getText().toString().trim() : "";
                     String cls = etClass.getText() != null ? etClass.getText().toString().trim() : "";
                     if (cls.isEmpty()) {
-                        Extensions.showMessage(this, "Class name cannot be empty");
+                        MpFeedback.show(this, getString(R.string.dex_class_name_empty), null);
                         return;
                     }
                     if (cls.endsWith(".smali")) cls = cls.substring(0, cls.length() - 6);
                     String fullPath = pkg.isEmpty() ? cls : pkg.replace('.', '/') + "/" + cls;
                     createAndSaveNewClass(fullPath, cls);
-                })
-                .show();
+                }));
     }
 
     private void createAndSaveNewClass(String fullPath, String simpleName) {
@@ -3927,7 +3952,7 @@ public class DexEditorActivity extends BaseActivity {
         progressDialog = new AlertProgress(this);
         progressDialog.setCancelable(false);
         progressDialog.setCanceledOnTouchOutside(false);
-        progressDialog.setMessage("Adding class...");
+        progressDialog.setMessage(getString(R.string.dex_adding_class));
         progressDialog.show();
         AppExecutors.io().execute(() -> {
             try {
@@ -3974,13 +3999,18 @@ public class DexEditorActivity extends BaseActivity {
         final float density = getResources().getDisplayMetrics().density;
         int pad = (int) (16 * density + 0.5f);
 
-        LinearLayout layout = new LinearLayout(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        Context dialogContext = builder.getContext();
+
+        LinearLayout layout = new LinearLayout(dialogContext);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(pad, pad / 2, pad, 0);
 
-        TextInputLayout nameBox = UiFields.box(this, null);
-        EditText etName = UiFields.field(nameBox,
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        TextInputLayout nameBox = MpFields.outlinedText(dialogContext, null, null, false);
+        nameBox.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText etName = (TextInputEditText) nameBox.getEditText();
+        etName.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         etName.setSingleLine(true);
         etName.setText(oldSlash);
         etName.setSelection(etName.getText().length());
@@ -3993,7 +4023,7 @@ public class DexEditorActivity extends BaseActivity {
         });
         layout.addView(nameBox);
 
-        LinearLayout optRow = new LinearLayout(this);
+        LinearLayout optRow = new LinearLayout(dialogContext);
         optRow.setOrientation(LinearLayout.HORIZONTAL);
         optRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
@@ -4001,38 +4031,37 @@ public class DexEditorActivity extends BaseActivity {
         rowLp.topMargin = (int) (6 * density + 0.5f);
         optRow.setLayoutParams(rowLp);
 
-        MaterialCheckBox cbModifyStrings = new MaterialCheckBox(this);
-        cbModifyStrings.setText(R.string.dex_rename_modify_strings);
-        cbModifyStrings.setChecked(true);
+        MaterialCheckBox cbModifyStrings = MpFields.checkBox(dialogContext,
+                getString(R.string.dex_rename_modify_strings), true, null);
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         cbModifyStrings.setLayoutParams(cbLp);
         optRow.addView(cbModifyStrings);
 
-        TextView helpBtn = new TextView(this);
+        TextView helpBtn = new TextView(dialogContext);
         helpBtn.setText("?");
         helpBtn.setTypeface(null, Typeface.BOLD);
+        AppFont.applyTo(helpBtn);
         helpBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         helpBtn.setTextColor(onSurfaceColor());
         helpBtn.setGravity(Gravity.CENTER);
-        int helpSize = (int) (36 * density + 0.5f);
+        int helpSize = (int) (48 * density + 0.5f);
         LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(helpSize, helpSize);
         helpLp.setMarginStart((int) (4 * density + 0.5f));
         helpBtn.setLayoutParams(helpLp);
         TypedValue outValue = new TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+        if (dialogContext.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
             helpBtn.setBackgroundResource(outValue.resourceId);
         }
         helpBtn.setContentDescription(getString(R.string.dex_rename_modify_strings));
-        helpBtn.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+        helpBtn.setOnClickListener(v -> DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.dex_rename_modify_strings)
                 .setMessage(R.string.dex_rename_modify_strings_help)
-                .setPositiveButton(android.R.string.ok, null)
-                .show());
+                .setPositiveButton(android.R.string.ok, null)));
         optRow.addView(helpBtn);
         layout.addView(optRow);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(R.string.rename)
                 .setView(layout)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -4074,6 +4103,7 @@ public class DexEditorActivity extends BaseActivity {
             });
         });
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private void executeRename(String oldSlash, String newSlash, boolean isPackage, boolean modifyCommonStrings) {
@@ -4655,13 +4685,13 @@ public class DexEditorActivity extends BaseActivity {
     private void updateDrawerHomeState() {
         if (drawerDexHome == null || drawerDexHomeTitle == null || drawerDexHomeIcon == null) return;
         boolean isHomeSelected = viewPager == null || viewPager.getVisibility() != View.VISIBLE;
-        int skyColor = Color.parseColor("#00B0FF");
         int onSurface = onSurfaceColor();
+        int selectedColor = themeColor(com.google.android.material.R.attr.colorPrimary, onSurface);
         int surface = surfaceColor();
         int selectedBg = themeColor(com.google.android.material.R.attr.colorSecondaryContainer, 0xFFD6E3F0);
 
-        drawerDexHomeTitle.setTextColor(isHomeSelected ? skyColor : onSurface);
-        drawerDexHomeIcon.setImageTintList(ColorStateList.valueOf(isHomeSelected ? skyColor : onSurface));
+        drawerDexHomeTitle.setTextColor(isHomeSelected ? selectedColor : onSurface);
+        drawerDexHomeIcon.setImageTintList(ColorStateList.valueOf(isHomeSelected ? selectedColor : onSurface));
         drawerDexHome.setBackgroundColor(isHomeSelected ? selectedBg : surface);
 
         if (drawerArscSwitch != null && drawerArscSwitchTitle != null && drawerArscSwitchIcon != null) {
@@ -4684,7 +4714,7 @@ public class DexEditorActivity extends BaseActivity {
         @SuppressLint("SetTextI18n")
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, @SuppressLint("RecyclerView") int position) {
-            int skyColor = Color.parseColor("#00B0FF");
+            int selectedColor = themeColor(com.google.android.material.R.attr.colorPrimary, onSurfaceColor());
             float swipeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 120, getResources().getDisplayMetrics());
 
             // Reset sticky state
@@ -4695,7 +4725,7 @@ public class DexEditorActivity extends BaseActivity {
             boolean isSelected = (viewPager.getVisibility() == View.VISIBLE && position == currentTabIndex);
             holder.title.setText((tab.isModified ? "*" : "") + tab.title);
             int onSurface = onSurfaceColor();
-            holder.title.setTextColor(isSelected ? skyColor : onSurface);
+            holder.title.setTextColor(isSelected ? selectedColor : onSurface);
 
             holder.path.setVisibility(View.VISIBLE);
             holder.path.setText(tab.className);
@@ -4707,9 +4737,9 @@ public class DexEditorActivity extends BaseActivity {
                 holder.icon.setImageResource(R.drawable.ic_edit_mt);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
+                holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? selectedColor : onSurface));
             } else {
-                holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
+                holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? selectedColor : onSurface));
             }
 
             holder.mainView.setOnClickListener(v -> {

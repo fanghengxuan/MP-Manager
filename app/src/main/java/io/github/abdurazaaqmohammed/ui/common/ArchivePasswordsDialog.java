@@ -10,27 +10,32 @@ import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.util.archive.ArchivePasswordStore;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.security.Credential;
 
 /**
@@ -86,33 +91,49 @@ public final class ArchivePasswordsDialog {
                 .setNegativeButton(android.R.string.ok, null)
                 .create();
         final Runnable[] refresh = new Runnable[1];
-        refresh[0] = () -> reload(activity, context, rows, store, refresh[0]);
+        final AtomicInteger loadGeneration = new AtomicInteger(0);
+        refresh[0] = () -> reload(activity, context, rows, store, refresh[0], loadGeneration);
         dialog.setOnShowListener(d -> refresh[0].run());
         add.setOnClickListener(v -> showAddDialog(activity, store, refresh[0]));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private static void reload(Activity activity, Context context, LinearLayout rows,
-                               ArchivePasswordStore store, Runnable refresh) {
-        rows.removeAllViews();
-        List<Credential> entries;
-        try {
-            entries = store.saved();
-        } catch (Exception e) {
-            showUnavailable(activity);
-            return;
-        }
-        if (entries.isEmpty()) {
-            TextView empty = new TextView(context);
-            empty.setText(R.string.archive_passwords_empty);
-            empty.setAlpha(0.7f);
-            rows.addView(empty, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return;
-        }
-        for (Credential entry : entries) {
-            rows.addView(row(activity, context, rows, store, entry, refresh));
-        }
+                               ArchivePasswordStore store, Runnable refresh,
+                               AtomicInteger loadGeneration) {
+        // Vault reads (decrypt + parse) run off the UI thread; only the newest
+        // load applies its rows, so rapid delete/add refreshes cannot resurrect
+        // stale entries. §8.97
+        final int generation = loadGeneration.incrementAndGet();
+        AppExecutors.io().execute(() -> {
+            final List<Credential> entries;
+            try {
+                entries = store.saved();
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(activity, () -> {
+                    if (loadGeneration.get() == generation) showUnavailable(activity);
+                });
+                return;
+            }
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                if (loadGeneration.get() != generation) return;
+                rows.removeAllViews();
+                if (entries.isEmpty()) {
+                    TextView empty = new TextView(context);
+                    empty.setText(R.string.archive_passwords_empty);
+                    empty.setTextColor(MaterialColors.getColor(empty,
+                            com.google.android.material.R.attr.colorOnSurfaceVariant));
+                    AppFont.applyTo(empty);
+                    rows.addView(empty, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    return;
+                }
+                for (Credential entry : entries) {
+                    rows.addView(row(activity, context, rows, store, entry, refresh));
+                }
+            });
+        });
     }
 
     private static View row(Activity activity, Context context, LinearLayout rows,
@@ -125,12 +146,15 @@ public final class ArchivePasswordsDialog {
         label.setText(entry.label);
         label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
         label.setTextSize(16);
+        AppFont.applyTo(label);
         row.addView(label);
 
         TextView meta = new TextView(context);
         String note = entry.note == null ? "" : entry.note.trim();
         meta.setText(note.isEmpty() ? context.getString(R.string.archive_password_saved_entry) : note);
-        meta.setAlpha(0.7f);
+        meta.setTextColor(MaterialColors.getColor(meta,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        AppFont.applyTo(meta);
         row.addView(meta);
 
         LinearLayout actions = new LinearLayout(context);
@@ -154,7 +178,7 @@ public final class ArchivePasswordsDialog {
                 clip.getDescription().setExtras(sensitive);
             }
             clipboard.setPrimaryClip(clip);
-            Toast.makeText(context, R.string.archive_password_copied, Toast.LENGTH_SHORT).show();
+            MpFeedback.show(activity, activity.getString(R.string.archive_password_copied), null);
         });
         delete.setOnClickListener(v -> confirmDelete(activity, context, store, entry, refresh));
 
@@ -162,28 +186,28 @@ public final class ArchivePasswordsDialog {
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1)));
         dividerParams.topMargin = dp(context, 4);
-        divider.setBackgroundColor(0x22888888);
+        divider.setBackgroundColor(MaterialColors.getColor(divider,
+                com.google.android.material.R.attr.colorOutlineVariant));
         row.addView(divider, dividerParams);
         return row;
     }
 
     private static void confirmDelete(Activity activity, Context context, ArchivePasswordStore store,
                                       Credential entry, Runnable refresh) {
-        new MaterialAlertDialogBuilder(context)
+        DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.archive_password_delete_title)
                 .setMessage(entry.label)
                 .setPositiveButton(R.string.archive_password_delete, (d, w) -> {
                     try {
                         store.forget(entry.id);
-                        Toast.makeText(context, R.string.archive_password_deleted,
-                                Toast.LENGTH_SHORT).show();
+                        MpFeedback.show(activity,
+                                activity.getString(R.string.archive_password_deleted), null);
                         refresh.run();
                     } catch (Exception e) {
                         showUnavailable(activity);
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null));
     }
 
     private static void showAddDialog(Activity activity, ArchivePasswordStore store, Runnable onSaved) {
@@ -202,6 +226,8 @@ public final class ArchivePasswordsDialog {
                 context.getString(R.string.password), null, false);
         TextInputEditText secretInput = (TextInputEditText) secretField.getEditText();
         secretInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Password input type resets the typeface; restore the user's selected app font.
+        AppFont.applyTo(secretInput);
         TextInputLayout noteField = MpFields.outlinedText(context,
                 context.getString(R.string.archive_password_note), null, false);
         form.addView(nameField);
@@ -230,8 +256,8 @@ public final class ArchivePasswordsDialog {
                     }
                     try {
                         store.remember(name, secret, textOf(noteField));
-                        Toast.makeText(context, R.string.archive_password_saved,
-                                Toast.LENGTH_SHORT).show();
+                        MpFeedback.show(activity,
+                                activity.getString(R.string.archive_password_saved), null);
                         dialog.dismiss();
                         onSaved.run();
                     } catch (Exception e) {
@@ -239,14 +265,14 @@ public final class ArchivePasswordsDialog {
                     }
                 }));
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     private static void showUnavailable(Activity activity) {
-        new MaterialAlertDialogBuilder(activity)
+        DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.archive_saved_passwords)
                 .setMessage(R.string.archive_passwords_unavailable)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+                .setPositiveButton(android.R.string.ok, null));
     }
 
     private static String textOf(TextInputLayout field) {
@@ -257,9 +283,7 @@ public final class ArchivePasswordsDialog {
     }
 
     private static MaterialButton textButton(Context context, int label) {
-        MaterialButton button = (MaterialButton) LayoutInflater.from(context)
-                .inflate(R.layout.item_network_connection_button, null, false);
-        button.setText(label);
+        MaterialButton button = UiButtons.create(context, label, UiButtons.Variant.TEXT);
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return button;
