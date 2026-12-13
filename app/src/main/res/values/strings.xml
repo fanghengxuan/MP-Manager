@@ -948,8 +948,7 @@ Layout Inspector
     <string name="minimized_close_all">Close all</string>
     <string name="installed_successfully">%1$s installed successfully</string>
     <string name="paste_from">Paste from</string>
-    <string name="same_pane_copy_hint">Copy: navigate to the target folder in this pane, then tap Paste</string>
-    <string name="same_pane_move_hint">Move: navigate to the target folder in this pane, then tap Paste</string>
+    <string name="same_pane_move_hint">Move: long-press Move, navigate to the target folder in this pane, then tap Paste</string>
     <string name="same_pane_invalid_target">Cannot move a folder into its own subfolder</string>
     <string name="same_pane_target_gone">Target folder no longer available</string>
     <string name="inspector">Inspector</string>
@@ -964,7 +963,7 @@ Layout Inspector
     <string name="batch_operations">Batch operations</string>
     <string name="ask_bookmark_tab">Ask which tab to save bookmarks in</string>
     <string name="deep_optimize">Remove unused resources &amp; code (deep)</string>
-    
+    <string name="deep_optimize_remove_resources">Remove unused resources</string>
     <string name="deep_optimize_preserve_debug">Keep debug info (line numbers)</string>
     <string name="deep_optimize_remove_classes">Remove unused classes</string>
     <string name="deep_optimize_remove_methods">Remove unused methods</string>
@@ -972,6 +971,8 @@ Layout Inspector
     <string name="deep_optimize_max_passes">Max empty-method passes</string>
     <string name="deep_optimize_warning">Warning: deep optimization rewrites code and resources. The output is verified and falls back to a safe repack if verification fails. Keep a backup of the original APK.</string>
     <string name="deep_optimize_running">Deep removing unused resources &amp; code…</string>
+    <string name="deep_optimize_fallback_notice">Deep optimization verification failed; saved a safe repacked APK instead.</string>
+    <string name="files_to_delete_reset_confirm">Reset the delete list to defaults?</string>
     <string name="sort_by">Sort by</string>
     <string name="sort_name">Name</string>
     <string name="sort_date">Date</string>
@@ -1132,6 +1133,7 @@ Layout Inspector
     <string name="logger_target_dex">Target classes are in %1$d dex file(s)</string>
     <string name="logger_embedding_fonts">Embedding %1$d font(s) as APK assets</string>
     <string name="logger_embedding_video">Embedding video as APK asset: %1$s</string>
+    <string name="logger_embedding_audio">Embedding audio as APK asset: %1$s</string>
     <string name="logger_injected_overlay">Injected overlay into %1$s</string>
     <string name="logger_skipped_patched">Skipped (already patched) %1$s</string>
     <string name="logger_no_oncreate">No onCreate found in %1$s</string>
@@ -1648,6 +1650,10 @@ Strings are sent to the external service you configured.</string>
     <string name="native_required">Native tools required</string>
     <string name="native_need_download">This feature needs native binaries (~%1$s MB download). Download now?</string>
     <string name="download">Download</string>
+    <string name="framework_download_title">Download framework resources</string>
+    <string name="framework_download_message">Decompiling needs framework resources for this Android version (~2.4 MB), downloaded once.</string>
+    <string name="framework_download_failed">Framework download failed. Check your connection and try again.</string>
+    <string name="framework_continue_without">Continue without</string>
     <string name="native_pack_server">Tool pack server</string>
     <string name="native_pack_msg">Base URL hosting packs.json plus the pack zips. Leave empty for the default.</string>
     <string name="native_downloading">Downloading native tools</string>
@@ -1811,6 +1817,14 @@ Strings are sent to the external service you configured.</string>
     <string name="video_size_warning">Warning: Embedding video increases APK size</string>
     <string name="video_too_large">Video exceeds 25 MB limit</string>
     <string name="choose_video_required">Please choose a video</string>
+    <string name="dialog_audio">Launch audio (optional)</string>
+    <string name="choose_audio">Choose audio</string>
+    <string name="audio_selected_format">Audio: %1$s (%2$s)</string>
+    <string name="audio_size_warning">Warning: Embedding audio increases APK size</string>
+    <string name="audio_too_large">Audio exceeds 10 MB limit</string>
+    <string name="choose_audio_required">Selected audio file is unavailable</string>
+    <string name="audio_loop">Loop audio</string>
+    <string name="audio_disabled_with_video">Background audio is disabled while a video is selected</string>
     <string name="widghelp">Add widgets, drag to move, tap to edit</string>
     <string name="image">Image</string>
     <string name="button">Button</string>
@@ -3703,4 +3717,64 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="privacy_mode_aggressive_desc">Generally will kill all telemetry, but might also kill your app. If you try this and your app doesn\'t launch, try standard mode</string>
     <string name="privacy_nothing_selected">Select at least one threat to sanitize.</string>
     <string name="privacy_no_mutations">No active privacy targets needed patching; no file was created.</string>
+
+    <!-- MT-style file menu and file tools -->
+    <string name="long_press_menu_hint">Long press menus marked with • to activate additional features</string>
+    <string name="file_tools_title">Tools</string>
+    <string name="encrypt_file">Encrypt file</string>
+    <string name="decrypt_file">Decrypt file</string>
+    <string name="swap_file_names">Swap file names</string>
+    <string name="export_file_list">Export file list</string>
+    <string name="create_file_shortcut">Create file shortcut</string>
+    <string name="same_pane_copy_header">Please select the directory to copy to</string>
+    <string name="same_pane_move_header">Please select the directory to move to</string>
+    <string name="encrypt_password_title">Encrypt file</string>
+    <string name="decrypt_password_title">Decrypt file</string>
+    <string name="encrypt_password_hint">Password</string>
+    <string name="encrypt_password_confirm_hint">Confirm password</string>
+    <string name="encrypt_password_required">Type the encryption password</string>
+    <string name="encrypt_password_mismatch">Passwords do not match</string>
+    <string name="encrypt_password_too_short">Use at least 4 characters</string>
+    <string name="encrypt_in_progress">Encrypting %1$s…</string>
+    <string name="decrypt_in_progress">Decrypting %1$s…</string>
+    <string name="encrypt_failed">Encryption failed: %1$s</string>
+    <string name="decrypt_failed">Decryption failed: %1$s</string>
+    <string name="decrypt_wrong_password">Wrong password or damaged file</string>
+    <string name="decrypt_none_selected">Select a .mpe file to decrypt</string>
+    <string name="swap_names_done">File names swapped</string>
+    <string name="swap_names_failed">Could not swap names: %1$s</string>
+    <string name="export_list_done">File list saved to %1$s</string>
+    <string name="export_list_failed">Could not export the file list: %1$s</string>
+    <string name="quick_transfer_title">Quick transfer</string>
+    <string name="quick_transfer_items">%1$d items selected</string>
+    <string name="quick_transfer_waiting">Waiting for nearby devices</string>
+    <string name="quick_transfer_allow_receiving">Allow receiving on the receiving device and keep MP Manager on screen or enable background receiving</string>
+    <string name="quick_transfer_same_network">Both devices must be connected to the same local network</string>
+    <string name="quick_transfer_connect_manually">CONNECT MANUALLY</string>
+    <string name="quick_transfer_cancel">CANCEL</string>
+    <string name="quick_transfer_lan_screen">Open LAN transfer screen</string>
+    <string name="quick_transfer_pin_title">Pairing PIN on %1$s</string>
+    <string name="quick_transfer_send_failed">Transfer failed: %1$s</string>
+    <string name="quick_transfer_no_files">Folders cannot be sent. Select files instead.</string>
+    <string name="quick_transfer_no_peers">No nearby devices yet. Use Connect manually or open the LAN transfer screen.</string>
+    <string name="quick_transfer_connecting">Connecting…</string>
+    <string name="file_tools_more">More MP Manager tools</string>
+    <string name="file_tools_no_files">Select at least one file</string>
+    <string name="encrypt_done_count">Encrypted %1$d file(s)</string>
+    <string name="decrypt_done_count">Decrypted %1$d file(s)</string>
+    <string name="quick_transfer_host_hint">IP address or host name</string>
+    <string name="quick_transfer_pin_hint">Pairing PIN</string>
+    <string name="quick_transfer_send">SEND</string>
+    <string name="quick_transfer_sent">Sent to %1$s</string>
+    <string name="quick_transfer_sending">Sending %1$d of %2$d…</string>
+    <string name="quick_transfer_manual_title">Connect manually</string>
+    <string name="quick_transfer_invalid_host">Enter the receiving device address</string>
+    <string name="quick_transfer_invalid_pin">Enter the PIN shown on the receiving device</string>
+    <string name="file_tools_compare">Compare files</string>
+    <string name="file_tools_checksums">Checksums</string>
+    <string name="file_tools_extract">Extract archive</string>
+    <plurals name="file_tools_selected">
+        <item quantity="one">%1$d file selected</item>
+        <item quantity="other">%1$d files selected</item>
+    </plurals>
 </resources>
