@@ -26,6 +26,8 @@ import io.github.abdurazaaqmohammed.ui.editor.DrawablePreviewDialog;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.ui.viewer.ApkDrawableRenderer;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.util.hash.HashUtil;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
@@ -100,7 +102,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import modder.hub.dexeditor.activity.DexEditorActivity;
 import modder.hub.dexeditor.activity.TranslationModeActivity;
 
@@ -140,6 +142,17 @@ public class DexTools {
         this.pane1 = pane1;
         this.openWith = openWith;
         cleanupDexWorkDirs(context.context());
+    }
+
+    private void feedback(CharSequence message) {
+        android.app.Activity activity =
+                context == null ? null : (android.app.Activity) context.context();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.context().getString(resId));
     }
 
 
@@ -260,7 +273,7 @@ public class DexTools {
                 return;
             }
             if (dexFiles.isEmpty()) {
-                Extensions.showMessage((android.app.Activity) context.context(), R.string.no_files_found);
+                feedback(R.string.no_files_found);
                 return;
             }
             if (dexFiles.size() == 1) {
@@ -394,15 +407,17 @@ public class DexTools {
     public static class DexPreExtract {
         public final File zipFile;
         public final File outputDir;
+        public final long stagingRevision;
         public final List<String> dexNames = new ArrayList<>();
         public final CountDownLatch done = new CountDownLatch(1);
         public volatile String error;
         public volatile int extracted;
         public volatile int total;
 
-        public DexPreExtract(File zipFile, File outputDir) {
+        public DexPreExtract(File zipFile, File outputDir, long stagingRevision) {
             this.zipFile = zipFile;
             this.outputDir = outputDir;
+            this.stagingRevision = stagingRevision;
         }
     }
 
@@ -432,8 +447,11 @@ public class DexTools {
     public static synchronized DexPreExtract preExtractAllDex(Context ctx, File zipFile, boolean force) {
         cleanupDexWorkDirs(ctx);
         String key = zipFile.getAbsolutePath();
+        final long stagingRevision = ArchiveStagingStore.revisionOf(zipFile);
         DexPreExtract existing = dexPreExtracts.get(key);
-        if (!force && existing != null && existing.error == null && existing.outputDir.isDirectory()) return existing;
+        if (!force && existing != null && existing.error == null
+                && existing.outputDir.isDirectory()
+                && existing.stagingRevision == stagingRevision) return existing;
         if (existing != null) {
             dexPreExtracts.remove(key);
             retiredDexPreExtracts.add(existing);
@@ -442,7 +460,7 @@ public class DexTools {
         try {
             extraction = DexWorkspaceStore.create(ctx.getFilesDir(), DexWorkspaceStore.EXTRACT_PREFIX);
         } catch (IOException e) {
-            DexPreExtract failed = new DexPreExtract(zipFile, new File(ctx.getFilesDir(), "unavailable_dex_workspace"));
+            DexPreExtract failed = new DexPreExtract(zipFile, new File(ctx.getFilesDir(), "unavailable_dex_workspace"), stagingRevision);
             failed.error = Log.getStackTraceString(e);
             failed.done.countDown();
             return failed;
@@ -452,13 +470,13 @@ public class DexTools {
         } catch (IOException e) {
             DexWorkspaceStore.deleteWhenUnused(extraction.directory);
             extraction.close();
-            DexPreExtract failed = new DexPreExtract(zipFile, extraction.directory);
+            DexPreExtract failed = new DexPreExtract(zipFile, extraction.directory, stagingRevision);
             failed.error = Log.getStackTraceString(e);
             failed.done.countDown();
             return failed;
         }
         // These bytes remain essential until the editor and archive update have both finished.
-        DexPreExtract session = new DexPreExtract(zipFile, extraction.directory);
+        DexPreExtract session = new DexPreExtract(zipFile, extraction.directory, stagingRevision);
         dexPreExtracts.put(key, session);
         pruneDexPreExtracts();
         AppExecutors.io().execute(() -> {
@@ -493,6 +511,41 @@ public class DexTools {
                         throw new IOException("Extract failed: " + out.getAbsolutePath());
                     }
                     session.extracted = j + 1;
+                }
+                ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(zipFile);
+                if (stagedSession != null && !stagedSession.isEmpty()) {
+                    List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                            zipFile, ArchiveBrowseUtil.getCachedPassword(zipFile));
+                    List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagedSession, baseEntries);
+                    List<String> effectiveDexNames = new ArrayList<>();
+                    for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                        if (re.isDirectory()) continue;
+                        String n = re.path();
+                        if (!n.contains("/") && n.startsWith("classes") && n.endsWith(".dex")) {
+                            effectiveDexNames.add(n);
+                        }
+                    }
+                    for (String oldDex : session.dexNames) {
+                        if (!effectiveDexNames.contains(oldDex)) {
+                            File staleOut = new File(session.outputDir, oldDex);
+                            if (staleOut.isFile()) //noinspection ResultOfMethodCallIgnored
+                                staleOut.delete();
+                        }
+                    }
+                    for (String dexName : effectiveDexNames) {
+                        ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, dexName);
+                        File out = new File(session.outputDir, dexName);
+                        if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                            FileUtils.copyFile(resolved.stagedPayloadFile(), out);
+                        } else if (resolved != null && resolved.originBasePath() != null
+                                && !dexName.equals(resolved.originBasePath())) {
+                            ArchiveBrowseUtil.extractEntry(zipFile, resolved.originBasePath(), out);
+                        }
+                    }
+                    session.dexNames.clear();
+                    session.dexNames.addAll(effectiveDexNames);
+                    session.total = session.dexNames.size();
+                    session.extracted = session.dexNames.size();
                 }
             } catch (Exception e) {
                 // Full trace rather than getMessage(): wrappers like zip4j's
@@ -565,7 +618,7 @@ public class DexTools {
             return;
         }
         if (dexFiles.isEmpty()) {
-            Extensions.showMessage((android.app.Activity) context.context(), R.string.no_files_found);
+            feedback(R.string.no_files_found);
             return;
         }
         if (dexFiles.size() == 1) {
@@ -702,7 +755,7 @@ public class DexTools {
             }
         }
         if (missing != null || selectedPaths.isEmpty()) {
-            Extensions.showMessage((android.app.Activity) context.context(), missing != null ? missing : context.context().getString(R.string.file_no_longer_available));
+            feedback(missing != null ? missing : context.context().getString(R.string.file_no_longer_available));
             return;
         }
         if (openTab != null && openTab == 3) {
@@ -738,7 +791,7 @@ public class DexTools {
                     context.uiHandler().post(() -> context.handleModifiedFileResult(Uri.fromFile(dexFile)));
                 } else {
                     context.uiHandler().post(() -> {
-                        Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.repaired_to, dexFile.getName()));
+                        feedback(context.context().getString(R.string.repaired_to, dexFile.getName()));
                         context.loadFolderInPane(dexFile.getParentFile(), pane1);
                     });
                 }
@@ -868,7 +921,7 @@ public class DexTools {
 
                 pm.dismiss();
                 context.uiHandler().post(() -> {
-                    Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.smali_saved_to, outZip.getName()));
+                    feedback(context.context().getString(R.string.smali_saved_to, outZip.getName()));
                     context.loadFolderInPane(outZip.getParentFile(), pane1);
                     if (context.paneFolder(true) != null && context.paneFolder(true).equals(context.paneFolder(false))) {
                         context.loadFolderInPane(outZip.getParentFile(), !pane1);
@@ -915,9 +968,24 @@ public class DexTools {
                     tempFolder.mkdir();
                     File tempFile = new File(tempFolder, name);
                     tempFile.createNewFile();
-                    // One generic stage covers every browsable archive format; the
-                    // special cases below work on the staged copy.
-                    ArchivePasswordPrompt.extractEntry((android.app.Activity) context.context(), zipFile, fullPath, tempFile);
+                    // One generic stage covers every browsable archive format; if there is
+                    // an un-committed edit/add/rename in ArchiveStagingStore, serve it directly.
+                    ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(zipFile);
+                    if (stagedSession != null && !stagedSession.isEmpty()) {
+                        List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                                zipFile, ArchiveBrowseUtil.getCachedPassword(zipFile));
+                        ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, fullPath);
+                        if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                            FileUtils.copyFile(resolved.stagedPayloadFile(), tempFile);
+                        } else if (resolved != null && resolved.originBasePath() != null) {
+                            ArchivePasswordPrompt.extractEntry((android.app.Activity) context.context(),
+                                    zipFile, resolved.originBasePath(), tempFile);
+                        } else {
+                            ArchivePasswordPrompt.extractEntry((android.app.Activity) context.context(), zipFile, fullPath, tempFile);
+                        }
+                    } else {
+                        ArchivePasswordPrompt.extractEntry((android.app.Activity) context.context(), zipFile, fullPath, tempFile);
+                    }
                     if (isNonBaseSplitApkInBundle(context.context(), zipFile, name, tempFile)) {
                         context.uiHandler().post(() -> {
                             context.noteArchiveParent(tempFile, zipFile, fullPath);
@@ -987,7 +1055,21 @@ public class DexTools {
             if (isAxml) {
                 try {
                     tmpRss = File.createTempFile("rss_", ".arsc", context.context().getCacheDir());
-                    ArchiveBrowseUtil.extractEntry(zipFile, "resources.arsc", tmpRss);
+                    ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(zipFile);
+                    ArchiveStagingSession.ResolvedEntry resolved = null;
+                    if (stagedSession != null && !stagedSession.isEmpty()) {
+                        resolved = ArchiveStagingStore.resolveEntry(
+                                stagedSession,
+                                ArchiveBrowseUtil.listEntries(zipFile, ArchiveBrowseUtil.getCachedPassword(zipFile)),
+                                "resources.arsc");
+                    }
+                    if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                        FileUtils.copyFile(resolved.stagedPayloadFile(), tmpRss);
+                    } else {
+                        String origin = resolved != null && resolved.originBasePath() != null
+                                ? resolved.originBasePath() : "resources.arsc";
+                        ArchiveBrowseUtil.extractEntry(zipFile, origin, tmpRss);
+                    }
                 } catch (Exception rssFailure) {
                     // No resources.arsc alongside the binary xml: fall back
                     // to the plain text editor instead of failing the click.
@@ -1040,7 +1122,7 @@ public class DexTools {
                     String replacement = replaceInput.getText().toString();
                     boolean cs = matchCase.isChecked();
                     if (find.isEmpty()) {
-                        Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.fo_enter_find));
+                        feedback(context.context().getString(R.string.fo_enter_find));
                         return;
                     }
                     runDexStringReplace(dexFile, zipFileOrNull, find, replacement, cs);
@@ -1091,7 +1173,7 @@ public class DexTools {
                     tmpOut.delete();
                     pm.dismiss();
                     context.uiHandler().post(() -> {
-                        Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.fo_replaced, dexFile.getName()));
+                        feedback(context.context().getString(R.string.fo_replaced, dexFile.getName()));
                         context.loadFolderInPane(dexFile.getParentFile(), pane1);
                     });
                 }
@@ -1177,9 +1259,8 @@ public class DexTools {
                     File noopOut = tmpOut;
                     tmpOut = null;
                     noopOut.delete();
-                    context.uiHandler().post(() -> Extensions.showMessage((android.app.Activity) context.context(),
-                            "Anti Confuse: no confuser junk found — dex left unchanged ("
-                                    + result.methodsScanned + " methods scanned, 0 payloads removed)"));
+                    context.uiHandler().post(() -> feedback(context.context().getString(
+                            R.string.dex_anti_confuse_noop, result.methodsScanned)));
                     return;
                 }
                 final File applyOut = tmpOut;
@@ -1216,7 +1297,7 @@ public class DexTools {
                 pm.dismiss();
                 if (count == 0) {
                     tmpOut.delete();
-                    context.uiHandler().post(() -> Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.dex_no_strings_decrypted)));
+                    context.uiHandler().post(() -> feedback(context.context().getString(R.string.dex_no_strings_decrypted)));
                     return;
                 }
                 context.uiHandler().post(() -> showDialog(BaseDialog.builder(context.context())
@@ -1253,7 +1334,7 @@ public class DexTools {
                         }
                         if (names.size() < 2) {
                             pm.dismiss();
-                            context.uiHandler().post(() -> Extensions.showMessage((android.app.Activity) context.context(), context.context().getString(R.string.fo_need_dex)));
+                            context.uiHandler().post(() -> feedback(context.context().getString(R.string.fo_need_dex)));
                             return;
                         }
                         for (String n : names) {
@@ -1283,7 +1364,7 @@ public class DexTools {
                     }
                     if (inputs.size() < 2) {
                         pm.dismiss();
-                        context.uiHandler().post(() -> Extensions.showMessage((android.app.Activity) context.context(), "Need at least 2 dex files to merge"));
+                        context.uiHandler().post(() -> feedback(context.context().getString(R.string.dex_need_two_to_merge)));
                         return;
                     }
                     int api = detectDexApi(inputs.get(0));
@@ -1294,7 +1375,7 @@ public class DexTools {
                         String msg = generated.size() > 1
                                 ? context.context().getString(R.string.fo_merged_n, inputs.size()) + " (" + generated.size() + " DEX)"
                                 : context.context().getString(R.string.fo_merged_n, inputs.size());
-                        Extensions.showMessage((android.app.Activity) context.context(), msg);
+                        feedback(msg);
                         context.loadFolderInPane(dir, pane1);
                     });
                 }

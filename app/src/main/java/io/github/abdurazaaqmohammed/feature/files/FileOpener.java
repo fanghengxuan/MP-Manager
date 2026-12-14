@@ -50,6 +50,8 @@ import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.viewer.ApkDrawableRenderer;
 import io.github.abdurazaaqmohammed.ui.viewer.RiveViewerActivity;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBrowseUtil;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingSession;
+import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
@@ -153,8 +155,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
-import io.github.codehasan.colorpicker.extensions.Extensions;
-
 /**
  * File-open workflows extracted from MainFilesArrayAdapter:
  * click dispatch, open-with, font/XML/signature viewers, root-aware
@@ -180,6 +180,15 @@ public class FileOpener {
         this.apkTools = apkTools;
         this.checksumDialogs = checksumDialogs;
         this.fileOps = fileOps;
+    }
+
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
     }
 
     public interface ReadableCallback {
@@ -287,7 +296,7 @@ public class FileOpener {
 
     public void showOpenWithDialog(File file, String fileName, File zipFile, String zipEntryPath, File originalFile) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         final List<OpenWithOrder.Option> visibleOptions = new ArrayList<>();
@@ -605,14 +614,14 @@ public class FileOpener {
                     return;
                 }
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 openTextEditor(file, zipFile, zipEntryPath);
                 return;
             case BUILTIN_PAGED_TEXT:
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 if (zipFile != null && zipEntryPath != null) {
@@ -658,7 +667,7 @@ public class FileOpener {
                     return;
                 }
                 if (file == null || !file.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 openHexEditorRootAware(file, zipFile, zipEntryPath);
@@ -674,7 +683,7 @@ public class FileOpener {
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
                     if (!ArchiveBrowseUtil.isBrowsable(readable)) {
-                        Extensions.showMessage(context, R.string.not_an_apk);
+                        feedback(R.string.not_an_apk);
                         return;
                     }
                     if (zipFile != null && zipEntryPath != null) {
@@ -764,7 +773,7 @@ public class FileOpener {
                         openArm64Disassembler(readable, originalFile != null ? originalFile : file,
                                 zipFile, zipEntryPath);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -775,7 +784,7 @@ public class FileOpener {
                         openNativeRe(readable, originalFile != null ? originalFile : file,
                                 zipFile, zipEntryPath);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -786,7 +795,7 @@ public class FileOpener {
                         BootInspectManager.openBootImage(context, readable, pane1);
                         notifyFileOpened(readable);
                     } else {
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                     }
                 });
                 return;
@@ -819,7 +828,7 @@ public class FileOpener {
     private void openSqliteViewer(File file) {
         withReadableCopy(file, readable -> {
             if (readable == null || !readable.isFile()) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             DatabaseOpen.openFile(context, readable, file);
@@ -1274,12 +1283,12 @@ public class FileOpener {
                     tf = Typeface.createFromFile(readable);
                 } catch (RuntimeException e) {
                     AppExecutors.runOnUiIfAlive(context,
-                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
+                            () -> feedback(R.string.cannot_open_item));
                     return;
                 }
                 if (tf == null) {
                     AppExecutors.runOnUiIfAlive(context,
-                            () -> Extensions.showMessage(context, R.string.cannot_open_item));
+                            () -> feedback(R.string.cannot_open_item));
                     return;
                 }
                 FontMetricsHelper.SfntInfo sfnt = FontMetricsHelper.readSfntInfo(readable);
@@ -1374,7 +1383,7 @@ public class FileOpener {
     private void showRiveViewer(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (!RiveSupport.isRiveFile(readable)) {
-                Extensions.showMessage(context, R.string.rive_not_rive);
+                feedback(R.string.rive_not_rive);
                 return;
             }
             // Load the staged copy, but let the viewer key its captured
@@ -1386,17 +1395,17 @@ public class FileOpener {
     private void showPdfViewer(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (readable == null || readable.length() < 4) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             try (FileInputStream fis = new FileInputStream(readable)) {
                 byte[] header = new byte[4];
                 if (fis.read(header) != 4 || header[0] != '%' || header[1] != 'P' || header[2] != 'D' || header[3] != 'F') {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
             } catch (Exception e) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             Intent intent = new Intent(context, io.github.abdurazaaqmohammed.ui.viewer.PdfViewerActivity.class)
@@ -1409,17 +1418,17 @@ public class FileOpener {
     private void showEpubReader(File file, String fileName) {
         withReadableCopy(file, readable -> {
             if (readable == null || readable.length() < 4) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             try (FileInputStream fis = new FileInputStream(readable)) {
                 byte[] header = new byte[2];
                 if (fis.read(header) != 2 || header[0] != 'P' || header[1] != 'K') {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
             } catch (Exception e) {
-                Extensions.showMessage(context, R.string.cannot_open_item);
+                feedback(R.string.cannot_open_item);
                 return;
             }
             Intent intent = new Intent(context,
@@ -1566,7 +1575,7 @@ public class FileOpener {
             boolean handedOff = false;
             try {
                 if (readable == null || !readable.isFile()) {
-                    Extensions.showMessage(context, R.string.cannot_open_item);
+                    feedback(R.string.cannot_open_item);
                     return;
                 }
                 List<File> files = new ArrayList<>();
@@ -1578,7 +1587,7 @@ public class FileOpener {
                         if (fallbackCopy != null) {
                             try { fallbackCopy.delete(); } catch (Exception ignored) {}
                         }
-                        Extensions.showMessage(context, R.string.cannot_open_item);
+                        feedback(R.string.cannot_open_item);
                         return;
                     }
                     List<Uri> single = new ArrayList<>();
@@ -1677,7 +1686,7 @@ public class FileOpener {
      */
     private void openClassViewer(File file, String fileName, File zipFile, String zipEntryPath) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         withReadableCopy(file, readable -> {
@@ -1857,7 +1866,7 @@ public class FileOpener {
                             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                             if (cm != null) {
                                 cm.setPrimaryClip(ClipData.newPlainText("Kernel Info", infoText));
-                                Extensions.showMessage(context, R.string.copied);
+                                feedback(R.string.copied);
                             }
                         })
                         .show();
@@ -1926,7 +1935,7 @@ public class FileOpener {
                 out.delete();
                 pm.dismiss();
                 context.handler.post(() -> {
-                    Extensions.showMessage(context, R.string.xml_formatted);
+                    feedback(R.string.xml_formatted);
                     context.loadFolderInPane(original.getParentFile(), pane1);
                 });
             } catch (Exception e) {
@@ -2000,7 +2009,7 @@ public class FileOpener {
                 Set<String> paths = new HashSet<>(prefs.getStringSet("signature_key_paths", new HashSet<>()));
                 paths.add(dest.getAbsolutePath());
                 prefs.edit().putStringSet("signature_key_paths", paths).putString("keyPath", dest.getAbsolutePath()).apply();
-                context.handler.post(() -> Extensions.showMessage(context, R.string.signature_file_set));
+                context.handler.post(() -> feedback(R.string.signature_file_set));
             } catch (Exception e) {
                 new ErrorUtil(context).showError(e);
             }
@@ -2225,7 +2234,7 @@ public class FileOpener {
                                 public void onError(String error) {
                                     AppExecutors.runOnUiIfAlive(context, () -> {
                                         pm.dismiss();
-                                        Extensions.showMessage(context, "Error: " + error);
+                                        feedback(context.getString(R.string.fileopener_error, error));
                                     });
                                 }
 
@@ -2233,8 +2242,8 @@ public class FileOpener {
                                 public void onSuccess(File result) {
                                     AppExecutors.runOnUiIfAlive(context, () -> {
                                         pm.dismiss();
-                                        Extensions.showMessage(context,
-                                                context.getString(R.string.unsparsed_success, result.getName()));
+                                        feedback(context.getString(
+                                                R.string.unsparsed_success, result.getName()));
                                         context.reloadCurrentFolder();
                                     });
                                 }
@@ -2242,7 +2251,7 @@ public class FileOpener {
                         } catch (Exception e) {
                             AppExecutors.runOnUiIfAlive(context, () -> {
                                 pm.dismiss();
-                                Extensions.showMessage(context, "Unsparse failed: " + e.getMessage());
+                                feedback(context.getString(R.string.unsparse_failed, e.getMessage()));
                             });
                         }
                     });
@@ -2255,13 +2264,27 @@ public class FileOpener {
     private File stageZipEntry(ZipEntryInfo zipEntry) throws IOException {
         if (zipEntry == null || zipEntry.isDirectory() || zipEntry.getFullPath() == null) throw new IOException(context.getString(R.string.cannot_open_item));
         File out = new File(context.getCacheDir(), "zip_entry_" + System.currentTimeMillis() + "_" + zipEntry.getName().replaceAll("[^a-zA-Z0-9._-]", "_"));
+        ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(zipEntry.getZipFile());
+        if (stagedSession != null && !stagedSession.isEmpty()) {
+            List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                    zipEntry.getZipFile(), ArchiveBrowseUtil.getCachedPassword(zipEntry.getZipFile()));
+            ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, zipEntry.getFullPath());
+            if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                FileUtils.copyFile(resolved.stagedPayloadFile(), out);
+                return out;
+            }
+            String origin = resolved != null && resolved.originBasePath() != null
+                    ? resolved.originBasePath() : zipEntry.getFullPath();
+            ArchivePasswordPrompt.extractEntry(context, zipEntry.getZipFile(), origin, out);
+            return out;
+        }
         ArchivePasswordPrompt.extractEntry(context, zipEntry.getZipFile(), zipEntry.getFullPath(), out);
         return out;
     }
 
     public void shareZipEntry(Object item, String fileName) {
         if (!(item instanceof ZipEntryInfo)) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         AppExecutors.io().execute(() -> {
@@ -2310,7 +2333,7 @@ public class FileOpener {
                     if (uris.isEmpty()) {
                         if (wasCancelled) return;
                         if (finalFailure != null) new ErrorUtil(context).showError(finalFailure);
-                        else Extensions.showMessage(context, R.string.cannot_open_item);
+                        else feedback(R.string.cannot_open_item);
                         return;
                     }
                     if (uris.size() == 1) {
@@ -2334,7 +2357,7 @@ public class FileOpener {
 
     public void openWithZipEntry(Object item, String fileName) {
         if (!(item instanceof ZipEntryInfo)) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         final ZipEntryInfo entry = (ZipEntryInfo) item;
@@ -2779,19 +2802,47 @@ public class FileOpener {
                 File extractTarget = new File(stageExtractDir, entry.getName());
                 extractTarget.mkdirs();
 
-                try (ZipFile srcZip = ZipCompat.openZip(entry.getZipFile())) {
-                    String prefix = entry.getFullPath();
-                    if (!prefix.endsWith("/")) prefix += "/";
-                    for (FileHeader fh : srcZip.getFileHeaders()) {
-                        if (fh.getFileName().startsWith(prefix)) {
-                            String rel = fh.getFileName().substring(prefix.length());
-                            if (rel.isEmpty()) continue;
-                            if (fh.isDirectory()) {
-                                new File(extractTarget, rel).mkdirs();
+                String prefix = entry.getFullPath();
+                if (!prefix.endsWith("/")) prefix += "/";
+                ArchiveStagingSession stagedSession = ArchiveStagingStore.getSession(entry.getZipFile());
+                if (stagedSession != null && !stagedSession.isEmpty()) {
+                    List<ArchiveBrowseUtil.RawEntry> baseEntries = ArchiveBrowseUtil.listEntries(
+                            entry.getZipFile(), ArchiveBrowseUtil.getCachedPassword(entry.getZipFile()));
+                    List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagedSession, baseEntries);
+                    for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                        if (!re.path().startsWith(prefix)) continue;
+                        String rel = re.path().substring(prefix.length());
+                        if (rel.isEmpty()) continue;
+                        File dest = new File(extractTarget, rel);
+                        if (re.isDirectory()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            dest.mkdirs();
+                        } else {
+                            if (dest.getParentFile() != null) //noinspection ResultOfMethodCallIgnored
+                                dest.getParentFile().mkdirs();
+                            ArchiveStagingSession.ResolvedEntry resolved = ArchiveStagingStore.resolveEntry(stagedSession, baseEntries, re.path());
+                            if (resolved != null && resolved.stagedPayloadFile() != null && resolved.stagedPayloadFile().isFile()) {
+                                FileUtils.copyFile(resolved.stagedPayloadFile(), dest);
                             } else {
-                                File dest = new File(extractTarget, rel);
-                                if (dest.getParentFile() != null) dest.getParentFile().mkdirs();
-                                srcZip.extractFile(fh, extractTarget.getAbsolutePath(), rel);
+                                String origin = resolved != null && resolved.originBasePath() != null
+                                        ? resolved.originBasePath() : re.path();
+                                ArchivePasswordPrompt.extractEntry(context, entry.getZipFile(), origin, dest);
+                            }
+                        }
+                    }
+                } else {
+                    try (ZipFile srcZip = ZipCompat.openZip(entry.getZipFile())) {
+                        for (FileHeader fh : srcZip.getFileHeaders()) {
+                            if (fh.getFileName().startsWith(prefix)) {
+                                String rel = fh.getFileName().substring(prefix.length());
+                                if (rel.isEmpty()) continue;
+                                if (fh.isDirectory()) {
+                                    new File(extractTarget, rel).mkdirs();
+                                } else {
+                                    File dest = new File(extractTarget, rel);
+                                    if (dest.getParentFile() != null) dest.getParentFile().mkdirs();
+                                    srcZip.extractFile(fh, extractTarget.getAbsolutePath(), rel);
+                                }
                             }
                         }
                     }
@@ -2847,13 +2898,13 @@ public class FileOpener {
 
     public void withReadableCopy(File file, ReadableCallback cb) {
         if (file == null) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         if (SafFs.isSaf(file)) {
             // A provider document is answered by staging a real copy first;
             // every handler below then works on it unchanged.
-            Extensions.showMessage(context, R.string.reading_from_provider);
+            feedback(R.string.reading_from_provider);
             AppExecutors.io().execute(() -> {
                 try {
                     File staged = PrivilegeManager.Staging.stageForRead(context, file.getAbsolutePath());
@@ -2896,7 +2947,7 @@ public class FileOpener {
             return;
         }
         if (!PrivilegeManager.Files.fileOpsOn(context)) {
-            Extensions.showMessage(context, R.string.cannot_open_permission_denied);
+            feedback(R.string.cannot_open_permission_denied);
             return;
         }
         // Copying through the privileged backend can take a while for large
@@ -2905,7 +2956,7 @@ public class FileOpener {
         // it as soon as the copy settles.
         Runnable stagedNotice = () -> {
             if (!context.isFinishing() && !context.isDestroyed()) {
-                Extensions.showMessage(context, R.string.reading_with_elevated_access);
+                feedback(R.string.reading_with_elevated_access);
             }
         };
         context.handler.postDelayed(stagedNotice, 600);
@@ -2957,7 +3008,7 @@ public class FileOpener {
             i.putExtra("rootOriginalPath", original.getAbsolutePath());
             // The editor saves through PrivilegeManager.Staging.writeBack, which streams a
             // provider path back into its document; say so instead of "root".
-            if (announce) Extensions.showMessage(context, stagedOpenedMessage(original));
+            if (announce) feedback(stagedOpenedMessage(original));
         }
         return i;
     }
@@ -3002,7 +3053,7 @@ public class FileOpener {
 
     private void openTextEditorWithOriginal(File readable, File original) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3013,7 +3064,7 @@ public class FileOpener {
 
     private void openPagedTextEditor(File readable, File original) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3021,7 +3072,7 @@ public class FileOpener {
                 .putExtra("path", readable.getAbsolutePath());
         if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
             intent.putExtra("rootOriginalPath", orig.getAbsolutePath());
-            Extensions.showMessage(context, stagedOpenedMessage(orig));
+            feedback(stagedOpenedMessage(orig));
         }
         context.startActivity(intent);
     }
@@ -3032,7 +3083,7 @@ public class FileOpener {
 
     private void openHexEditorWithOriginal(File readable, File original, long offset) {
         if (readable == null || !readable.isFile()) {
-            Extensions.showMessage(context, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             return;
         }
         File orig = original != null ? original : readable;
@@ -3043,7 +3094,7 @@ public class FileOpener {
         }
         if (!readable.getAbsolutePath().equals(orig.getAbsolutePath())) {
             i.putExtra("rootOriginalPath", orig.getAbsolutePath());
-            Extensions.showMessage(context, stagedOpenedMessage(orig));
+            feedback(stagedOpenedMessage(orig));
         }
         context.startActivity(i);
         notifyFileOpened(readable);
@@ -3084,7 +3135,7 @@ public class FileOpener {
             }
             if (!readable.getAbsolutePath().equals(file.getAbsolutePath())) {
                 i.putExtra("rootOriginalPath", file.getAbsolutePath());
-                Extensions.showMessage(context, stagedOpenedMessage(file));
+                feedback(stagedOpenedMessage(file));
             }
             if (zipFile != null || zipEntryPath != null) context.startActivityForResult(i, ReContract.REQUEST_CODE_MODIFIED_FILE);
             else context.startActivity(i);
@@ -3165,20 +3216,20 @@ public class FileOpener {
                                             if (!apkFiles.isEmpty()) {
                                                 InstallUtil.installSplitApksWithDialog(context, apkFiles, displayName);
                                             } else {
-                                                AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                                AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.no_apk_files_found));
                                             }
                                         } catch (OutOfMemoryError oom) {
                                             // Errors are not caught below; a huge
                                             // .apks should fail with a message,
                                             // not a crash.
-                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.out_of_memory_operation));
+                                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.out_of_memory_operation));
                                         } catch (Exception e) {
                                             AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
                                         }
                                     });
                                 } else {
-                                    Extensions.showMessage(context, "Installing split APKs is not supported on this version of Android :(");
-                                    context.handler.postDelayed(() -> Extensions.showMessage(context, "You could try merging the APK then installing it"), 1500);
+                                    feedback(context.getString(R.string.split_install_unsupported));
+                                    context.handler.postDelayed(() -> feedback(context.getString(R.string.split_install_hint)), 1500);
                                 }
                                 break;
                             case 1:
@@ -3214,7 +3265,7 @@ public class FileOpener {
                                                 if (apkTools != null) apkTools.showApkInfoDialog(finalTmpApk, baseName, true);
                                             });
                                         } else {
-                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.no_apk_files_found));
                                         }
                                     } catch (Exception e) {
                                         AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));

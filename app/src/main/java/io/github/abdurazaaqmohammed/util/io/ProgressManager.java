@@ -3,6 +3,9 @@ package io.github.abdurazaaqmohammed.util.io;
 import io.github.abdurazaaqmohammed.util.misc.AppLogs;
 import io.github.abdurazaaqmohammed.util.misc.BackgroundOperationService;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
 
@@ -50,7 +53,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /**
  * Live progress dialog for long running file work (copy, move, delete, extract,
@@ -150,6 +152,19 @@ public class ProgressManager {
             this.pausedBadge = v.findViewById(R.id.pausedBadge);
             this.pauseButton = v.findViewById(R.id.pauseButton);
             this.cancelButton = v.findViewById(R.id.cancelButton);
+            // Inflated under the dialog builder context, whose inflater does
+            // not carry the activity app-font factory: apply it to every
+            // text in the body explicitly (styles preserved, no-op when unset).
+            applyAppFontToTexts(v);
+        }
+
+        private static void applyAppFontToTexts(View root) {
+            if (root instanceof TextView text) AppFont.applyTo(text);
+            if (root instanceof android.view.ViewGroup group) {
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    applyAppFontToTexts(group.getChildAt(i));
+                }
+            }
         }
     }
 
@@ -170,6 +185,7 @@ public class ProgressManager {
     private volatile boolean keepAliveInBackground;
     private volatile boolean activityPaused;
     private volatile boolean dismissed;
+    private final AtomicBoolean activated = new AtomicBoolean();
     private final AtomicBoolean dismissRequested = new AtomicBoolean();
 
     // ---- owned by the ticker (main thread only) ----------------------------
@@ -333,7 +349,7 @@ public class ProgressManager {
         Runnable action = () -> {
             if (resumed.isFinishing() || resumed.isDestroyed()) return;
             for (ProgressManager pm : liveInstances) {
-                if (pm.dismissed) continue;
+                if (pm.dismissed || !pm.activated.get()) continue;
                 Activity host = pm.activity;
                 if (host == resumed) {
                     pm.activityPaused = false;
@@ -437,12 +453,34 @@ public class ProgressManager {
         this.activity = activity;
         this.handler = new Handler(Looper.getMainLooper());
         this.indeterminate = indeterminate;
-        liveInstances.add(this);
-        try {
-            activity.getApplication().registerActivityLifecycleCallbacks(destroyWatcher);
-        } catch (RuntimeException ignored) {
-        }
         initChannel();
+    }
+
+    /** Registers this operation as live only once UI/work actually starts. */
+    private void activate() {
+        if (dismissed || !activated.compareAndSet(false, true)) return;
+        liveInstances.add(this);
+        Activity host = activity;
+        if (host != null) {
+            try {
+                host.getApplication().registerActivityLifecycleCallbacks(destroyWatcher);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        // dismiss() may have raced the registration above: its cleanup
+        // runnable can already have passed the activated check, so it would
+        // never unregister this watcher or remove this instance. Self-clean
+        // instead of leaking both until the host is destroyed.
+        if (dismissed || dismissRequested.get()) {
+            liveInstances.remove(this);
+            activeInstances.remove(this);
+            if (host != null) {
+                try {
+                    host.getApplication().unregisterActivityLifecycleCallbacks(destroyWatcher);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
     }
 
     // =======================================================================
@@ -539,6 +577,8 @@ public class ProgressManager {
     // =======================================================================
 
     public ProgressManager show() {
+        if (dismissed) return this;
+        activate();
         markStarted();
         handler.post(() -> {
             if (dismissed || hidden) return;
@@ -552,12 +592,13 @@ public class ProgressManager {
         Activity host = activity;
         if (dismissed || hidden || host == null || host.isFinishing() || host.isDestroyed()
                 || (dialog != null && dialog.isShowing())) return;
-        contentView = LayoutInflater.from(host)
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(host);
+        contentView = LayoutInflater.from(builder.getContext())
                 .inflate(R.layout.progress_dialog, null, false);
         dialogViews = new DialogViews(contentView);
         contentView.findViewById(R.id.hideButton).setOnClickListener(v1 -> hide());
         dialogViews.progressBar.setIndeterminate(indeterminate);
-        dialog = new MaterialAlertDialogBuilder(host).setView(contentView).show();
+        dialog = builder.setView(contentView).show();
         setupControls();
         render();
         startTicker();
@@ -603,7 +644,7 @@ public class ProgressManager {
                         cancel();
                     } else {
                         lastBackPressMs = now;
-                        Extensions.showMessage(activity, R.string.progress_back_again_to_cancel);
+                        feedback(R.string.progress_back_again_to_cancel);
                     }
                     return true;
                 }
@@ -618,11 +659,32 @@ public class ProgressManager {
      */
     private void confirmCancel() {
         if (control.isCancelled()) return;
-        DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(activity)
+        AlertDialog confirm = DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.progress_cancel_confirm)
                 .setMessage(R.string.progress_cancel_confirm_msg)
                 .setPositiveButton(R.string.cancel, (d, w) -> cancel())
                 .setNegativeButton(R.string.progress_keep_waiting, null));
+        applyChrome(confirm);
+    }
+
+    // Shared-infra feedback: ProgressManager serves many hosts, so there is no
+    // page bottom bar to anchor to — MpFeedback falls back to a Toast (or an
+    // above-keyboard Snackbar) per its contract.
+    private void feedback(int resId) {
+        Activity host = activity;
+        if (host == null || host.isFinishing() || host.isDestroyed()) return;
+        MpFeedback.show(host, host.getString(resId), null);
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     public void setText(int id, String append) {
@@ -774,7 +836,7 @@ public class ProgressManager {
             // checkpoint: release it so the operation can finish and unwind.
             if (control.isPaused()) notificationWorker.execute(control::resume);
             stopTicker();
-            if (host != null) {
+            if (activated.get() && host != null) {
                 try {
                     host.getApplication().unregisterActivityLifecycleCallbacks(destroyWatcher);
                 } catch (RuntimeException ignored) {
@@ -812,10 +874,12 @@ public class ProgressManager {
     }
 
     public void hide() {
+        if (dismissed) return;
+        activate();
         handler.post(() -> {
             if (dismissed) return;
             if (!nmAvailable()) {
-                Extensions.showMessage(activity, R.string.progress_notifications_needed);
+                feedback(R.string.progress_notifications_needed);
                 return;
             }
             hidden = true;

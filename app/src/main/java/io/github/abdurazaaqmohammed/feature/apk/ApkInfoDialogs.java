@@ -36,6 +36,8 @@ import io.github.abdurazaaqmohammed.ui.UiFields;
 
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkOptimizeDialog;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
@@ -343,11 +345,11 @@ public class ApkInfoDialogs {
                         if (cb.isChecked()) chosen.add(cb.getText().toString());
                     }
                     if (chosen.isEmpty()) {
-                        Extensions.showMessage(context, context.getString(R.string.il2cpp_abis_label));
+                        feedback(context.getString(R.string.il2cpp_abis_label));
                         return;
                     }
                     if (TextUtils.isEmpty(target[0])) {
-                        Extensions.showMessage(context, context.getString(R.string.il2cpp_pick_target));
+                        feedback(context.getString(R.string.il2cpp_pick_target));
                         return;
                     }
                     boolean injectProvider = providerBox.isChecked();
@@ -362,7 +364,7 @@ public class ApkInfoDialogs {
                                 if (sign[0]) wrapper[0].signApk(out);
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
-                                    Extensions.showMessage(context, context.getString(R.string.il2cpp_done, out.getName()));
+                                    feedback(context.getString(R.string.il2cpp_done, out.getName()));
                                     context.refreshAllPanes();
                                 });
                             } catch (Exception e) {
@@ -477,7 +479,7 @@ public class ApkInfoDialogs {
                 .setPositiveButton(R.string.patch_apk, (d, w) -> {
                     String entry = chosenEntry[0];
                     if (entry == null) {
-                        Extensions.showMessage(context, context.getString(R.string.libpatcher_pick_lib));
+                        feedback(context.getString(R.string.libpatcher_pick_lib));
                         return;
                     }
                     Map<String, String> raw = new LinkedHashMap<>();
@@ -487,13 +489,13 @@ public class ApkInfoDialogs {
                         if (!value.isEmpty()) raw.put(type, value);
                     }
                     if (raw.isEmpty()) {
-                        Extensions.showMessage(context, context.getString(R.string.libpatcher_no_offsets));
+                        feedback(context.getString(R.string.libpatcher_no_offsets));
                         return;
                     }
                     try {
                         NativeLibPatcher.parseOffsets(raw);
                     } catch (IOException e) {
-                        Extensions.showMessage(context, context.getString(R.string.libpatcher_invalid_offsets));
+                        feedback(context.getString(R.string.libpatcher_invalid_offsets));
                         return;
                     }
                     SignWrapper[] wrapper = new SignWrapper[1];
@@ -520,8 +522,7 @@ public class ApkInfoDialogs {
                                 if (sign[0]) wrapper[0].signApk(out);
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
-                                    Extensions.showMessage(context,
-                                            context.getString(R.string.libpatcher_done, entry, out.getName()));
+                                    feedback(context.getString(R.string.libpatcher_done, entry, out.getName()));
                                     context.refreshAllPanes();
                                 });
                             } catch (Exception e) {
@@ -567,13 +568,13 @@ public class ApkInfoDialogs {
             try {
                 io.github.abdurazaaqmohammed.re.apk.ResGuardObfuscator.validateResRootPrefix(prefix);
             } catch (IllegalArgumentException e) {
-                Extensions.showMessage(context, e.getMessage());
+                feedback(e.getMessage());
                 return false;
             }
         }
         settings.edit().putString("resguardPrefix", prefix).apply();
         if (restore && TextUtils.isEmpty(chosenMapping)) {
-            Extensions.showMessage(context, R.string.resguard_mapping_missing);
+            feedback(context.getString(R.string.resguard_mapping_missing));
             return false;
         }
         ProgressManager pm = new ProgressManager(context, true).show();
@@ -587,7 +588,7 @@ public class ApkInfoDialogs {
                     logger.close();
                     pm.dismiss();
                     AppExecutors.runOnUiIfAlive(context, () -> {
-                        Extensions.showMessage(context, context.getString(
+                        feedback(context.getString(
                                 R.string.resguard_obfuscated, fileName,
                                 report.renamedEntries, report.renamedPaths,
                                 mappingFile.getName()));
@@ -599,7 +600,7 @@ public class ApkInfoDialogs {
                     logger.close();
                     pm.dismiss();
                     AppExecutors.runOnUiIfAlive(context, () -> {
-                        Extensions.showMessage(context, context.getString(
+                        feedback(context.getString(
                                 R.string.resguard_restored, fileName, restored));
                         context.refreshAllPanes();
                     });
@@ -619,7 +620,7 @@ public class ApkInfoDialogs {
                     logger.close();
                     pm.dismiss();
                     AppExecutors.runOnUiIfAlive(context, () -> {
-                        Extensions.showMessage(context, context.getString(R.string.refactored, fileName));
+                        feedback(context.getString(R.string.refactored, fileName));
                         context.refreshAllPanes();
                     });
                 }
@@ -630,6 +631,31 @@ public class ApkInfoDialogs {
             }
         });
         return true;
+    }
+
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    private static void applyBodyChrome(View root) {
+        if (root instanceof TextView text) AppFont.applyTo(text);
+        if (root instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyBodyChrome(group.getChildAt(i));
+            }
+        }
     }
 
     private void showApkMoreDialog(File file, String fileName, String filePath, boolean pane1) {
@@ -937,7 +963,7 @@ public class ApkInfoDialogs {
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
                                     try { dialog2.dismiss(); } catch (Exception ignored) {}
-                                    Extensions.showMessage(context, context.rss.getString(R.string.protectd));
+                                    feedback(context.rss.getString(R.string.protectd));
                                     context.refreshAllPanes();
                                 });
                             } catch (Exception e) {
@@ -951,7 +977,10 @@ public class ApkInfoDialogs {
                         });
                     }).create());
         } else if (ApkMoreMenuOrder.CLONE.equals(actionId)) {
-            View ll = LayoutInflater.from(context).inflate(R.layout.dialog_clone, null);
+            MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+            android.content.Context dialogContext = builder.getContext();
+            View ll = BaseDialog.inflate(dialogContext, R.layout.dialog_clone);
+            applyBodyChrome(ll);
             TextView pkgNameView = ll.findViewById(R.id.package_name_input);
             String pkgNameFromApk = overlay.getPackageNameFromApk(filePath);
             pkgNameView.setText(ApkCloner.changeEndCharacter(pkgNameFromApk));
@@ -961,7 +990,7 @@ public class ApkInfoDialogs {
             autosign.setChecked(sign[0] = settings.getBoolean("autosign", true));
             autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
             ll.findViewById(R.id.sign_settings).setOnClickListener(uiHelper.showSignSettingsDialog());
-            AlertDialog cloneDialog = dialogUtil.getDialogBuilder().setView(ll)
+            AlertDialog cloneDialog = builder.setView(ll)
                     .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
                     .setPositiveButton(context.rss.getString(R.string.clone), null)
                     .create();
@@ -970,7 +999,8 @@ public class ApkInfoDialogs {
                         String pkgNameInput = pkgNameView.getText().toString().trim();
                         if (!ApkCoexistenceCloner.isValidPackageName(pkgNameInput)
                                 || pkgNameInput.equals(pkgNameFromApk)) {
-                            Extensions.showMessage(context, R.string.invalid_pkg_name);
+                            MpFeedback.show(context, context.getString(R.string.invalid_pkg_name),
+                                    context.findViewById(R.id.bottomBar));
                             return;
                         }
                         SignWrapper[] wrapper = new SignWrapper[1];
@@ -991,7 +1021,8 @@ public class ApkInfoDialogs {
                                     }
                                     pm.dismiss();
                                     AppExecutors.runOnUiIfAlive(context, () -> {
-                                        Extensions.showMessage(context, context.getString(R.string.saved) + " " + cloned.getName());
+                                        MpFeedback.show(context, context.getString(R.string.saved) + " " + cloned.getName(),
+                                                context.findViewById(R.id.bottomBar));
                                         context.refreshAllPanes();
                                     });
                                 } catch (Exception e) {
@@ -1006,8 +1037,9 @@ public class ApkInfoDialogs {
                         }); else doClone.run();
                         cloneDialog.dismiss();
                     }));
+            DialogUtil.keepButtonsHorizontal(cloneDialog);
             cloneDialog.show();
-            dialogUtil.keepButtonsHorizontal(cloneDialog);
+            applyChrome(cloneDialog);
         } else if (ApkMoreMenuOrder.ADD_TOAST.equals(actionId)) {
             overlay.showAddToastDialog(file, filePath);
         } else if (ApkMoreMenuOrder.REMOVE_TOASTS.equals(actionId)) {
@@ -1152,7 +1184,7 @@ public class ApkInfoDialogs {
                                                     SignWrapper.requireAuth(context, sw -> {
                                                         try {
                                                             sw.signApk(finalOutFile);
-                                                            Extensions.showMessage(context, m);
+                                                            feedback(m);
                                                         } catch (Exception e) {
                                                             new ErrorUtil(context).showError(e);
                                                         } finally {
@@ -1160,7 +1192,7 @@ public class ApkInfoDialogs {
                                                         }
                                                     });
                                                 } else {
-                                                    Extensions.showMessage(context, msg);
+                                                    feedback(msg);
                                                     context.refreshAllPanes();
                                                 }
                                             }
@@ -1217,7 +1249,7 @@ public class ApkInfoDialogs {
                                 }, () -> { try { staged.delete(); } catch (Exception ignored) {} });
                     } catch (Exception e2) {
                         try {
-                            Extensions.showMessage(context, "Cannot share this APK with the plugin");
+                            feedback(context.getString(R.string.apk_cannot_share_with_plugin));
                         } catch (Exception ignored) {
                         }
                     }
@@ -1262,7 +1294,7 @@ public class ApkInfoDialogs {
             }
 
             if (dexFiles.isEmpty()) {
-                AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_files_found));
+                AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.no_files_found)));
                 return;
             }
 
@@ -1418,7 +1450,7 @@ public class ApkInfoDialogs {
                                 logger.close();
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
-                                    Extensions.showMessage(context, context.getString(R.string.decompiled_to, outputFile.getName()));
+                                    feedback(context.getString(R.string.decompiled_to, outputFile.getName()));
                                     context.reloadCurrentFolder();
                                 });
                             } catch (Exception e) {
@@ -1867,7 +1899,7 @@ public class ApkInfoDialogs {
                             || new File(tapPath).exists();
                 } catch (Exception ignored) {}
                 if (!exists) {
-                    Extensions.showMessage(context, "Path " + tapPath + " not accessible");
+                    feedback(context.getString(R.string.apk_path_not_accessible, tapPath));
                     return;
                 }
                 try {
@@ -1960,7 +1992,7 @@ public class ApkInfoDialogs {
 
                 final String finalZipPath = targetZip.getAbsolutePath();
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    Extensions.showMessage(context, context.getString(R.string.icon_saved, targetZip.getName()));
+                    feedback(context.getString(R.string.icon_saved, targetZip.getName()));
                     context.refreshPaneAfterChange(pane1, null);
                 });
             } catch (Exception e) {
