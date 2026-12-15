@@ -1,5 +1,6 @@
 package io.github.abdurazaaqmohammed.feature.webpreview.ui;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.net.Uri;
@@ -14,12 +15,11 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
-import android.widget.Toast;
-
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -54,6 +54,7 @@ import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProject;
 import io.github.abdurazaaqmohammed.feature.webpreview.model.WebProjectType;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
@@ -111,7 +112,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
                     File staged = WebProjectImporter.resolveOrCopyUriToCache(this, uri, "project.zip");
                     runOnUiThread(() -> {
                         if (staged != null) importArchiveFile(staged);
-                        else Toast.makeText(this, R.string.wp_corrupt_archive, Toast.LENGTH_SHORT).show();
+                        else feedback(R.string.wp_corrupt_archive);
                     });
                 }).start();
             });
@@ -278,7 +279,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
             }
             File f = new File(files[0]);
             if (!HtmlEntryPointResolver.isHtmlFileName(f.getName())) {
-                Toast.makeText(this, R.string.wp_unsupported_project_error, Toast.LENGTH_SHORT).show();
+                feedback(R.string.wp_unsupported_project_error);
                 return;
             }
             new Thread(() -> {
@@ -345,20 +346,20 @@ public class WebPreviewStudioActivity extends BaseActivity {
     }
 
     private void importArchiveFile(File zipFile) {
-        Toast.makeText(this, R.string.wp_archive_inspecting, Toast.LENGTH_SHORT).show();
+        feedback(R.string.wp_archive_inspecting);
         new Thread(() -> {
             ArchiveProjectAnalyzer.ArchiveInspectionResult result = ArchiveProjectAnalyzer.inspect(zipFile);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (result.hasZipSlipViolation) {
-                    Toast.makeText(this, R.string.wp_zip_slip_blocked, Toast.LENGTH_LONG).show();
+                    feedback(R.string.wp_zip_slip_blocked);
                 }
                 if (result.errorMessage != null && result.subProjects.isEmpty()) {
-                    Toast.makeText(this, R.string.wp_corrupt_archive, Toast.LENGTH_LONG).show();
+                    feedback(R.string.wp_corrupt_archive);
                     return;
                 }
                 if (result.subProjects.isEmpty()) {
-                    Toast.makeText(this, R.string.wp_unsupported_project_error, Toast.LENGTH_LONG).show();
+                    feedback(R.string.wp_unsupported_project_error);
                     return;
                 }
                 if (result.subProjects.size() > 1) {
@@ -391,15 +392,38 @@ public class WebPreviewStudioActivity extends BaseActivity {
         }
     }
 
+    // This layout has no bottom bar, so feedback is unanchored.
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, null);
+    }
+
+    private void feedback(@StringRes int messageRes) {
+        feedback(getString(messageRes));
+    }
+
+    // Partial-support warning amber is triaged intentional: Material 3
+    // has no warning role (same call as the F6 hidden chip and the
+    // MergeUtil banner literals). Unsupported/supported use tokens.
+    static int statusTextColor(Context context, DetectionStatus status) {
+        if (status == DetectionStatus.PARTIALLY_SUPPORTED) return 0xFFE6A100;
+        if (status == DetectionStatus.UNSUPPORTED) {
+            return MaterialColors.getColor(context,
+                    com.google.android.material.R.attr.colorError, 0xFFB3261E);
+        }
+        return MaterialColors.getColor(context,
+                com.google.android.material.R.attr.colorPrimary, 0xFF2E7D32);
+    }
+
     private void handleImportedProject(@Nullable WebProject project) {
         if (isFinishing() || isDestroyed()) return;
         if (project == null) {
-            Toast.makeText(this, R.string.wp_unsupported_project_error, Toast.LENGTH_LONG).show();
+            feedback(R.string.wp_unsupported_project_error);
             return;
         }
         library.addOrUpdate(project);
         refreshLibraryLists();
-        Toast.makeText(this, getString(R.string.wp_added_to_library, project.displayName), Toast.LENGTH_SHORT).show();
+        feedback(getString(R.string.wp_added_to_library, project.displayName));
         WebPreviewManager.launchTool(this, WebPreviewManager.ToolTarget.PROJECT_PREVIEW, project);
     }
 
@@ -438,15 +462,15 @@ public class WebPreviewStudioActivity extends BaseActivity {
                     ProjectStructureReport report = WebPreviewManager.rescanProject(this, project);
                     runOnUiThread(() -> {
                         refreshLibraryLists();
-                        Toast.makeText(this, getString(R.string.wp_rescan_done,
-                                WebPreviewUiHelper.statusLabel(this, report.status)), Toast.LENGTH_SHORT).show();
+                        feedback(getString(R.string.wp_rescan_done,
+                                WebPreviewUiHelper.statusLabel(this, report.status)));
                     });
                 }).start();
                 case 8 -> WebPreviewUiHelper.showRenameDialog(this, project, this::refreshLibraryLists);
                 case 9 -> {
                     library.remove(project.id);
                     refreshLibraryLists();
-                    Toast.makeText(this, R.string.wp_removed_from_library, Toast.LENGTH_SHORT).show();
+                    feedback(R.string.wp_removed_from_library);
                 }
             }
             return true;
@@ -550,13 +574,7 @@ public class WebPreviewStudioActivity extends BaseActivity {
             h.meta.setText(typeStr + "  ·  " + entryStr);
 
             h.status.setText(WebPreviewUiHelper.statusLabel(WebPreviewStudioActivity.this, p.detectionStatus));
-            if (p.detectionStatus == DetectionStatus.PARTIALLY_SUPPORTED) {
-                h.status.setTextColor(0xFFE6A100);
-            } else if (p.detectionStatus == DetectionStatus.UNSUPPORTED) {
-                h.status.setTextColor(MaterialColors.getColor(h.itemView, com.google.android.material.R.attr.colorError, 0xFFB3261E));
-            } else {
-                h.status.setTextColor(MaterialColors.getColor(h.itemView, com.google.android.material.R.attr.colorPrimary, 0xFF2E7D32));
-            }
+            h.status.setTextColor(statusTextColor(h.itemView.getContext(), p.detectionStatus));
 
             h.path.setText(p.originalPath != null ? p.originalPath : "");
             String imported = getString(R.string.wp_imported_at, WebPreviewUiHelper.formatDateTime(p.importTimestamp));

@@ -130,6 +130,17 @@ public class CompareDexActivity extends BaseActivity {
         feedback(getString(resId));
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(androidx.appcompat.app.AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL));
+    }
+
     public static final String EXTRA_FILES1 = "files1";
     public static final String EXTRA_FILES2 = "files2";
     public static final String EXTRA_NAMES1 = "names1";
@@ -1905,7 +1916,9 @@ public class CompareDexActivity extends BaseActivity {
                 default -> appendDiffSpanLine(sb, "  " + line.oldLine, 0);
             }
         }
-        TextView tv = new TextView(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        TextView tv = new TextView(dialogContext);
         int pad = Math.round(12 * getResources().getDisplayMetrics().density);
         tv.setPadding(pad, pad, pad, pad);
         tv.setTypeface(Typeface.MONOSPACE);
@@ -1915,17 +1928,17 @@ public class CompareDexActivity extends BaseActivity {
         tv.setTextIsSelectable(true);
         tv.setText(sb, TextView.BufferType.SPANNABLE);
 
-        HorizontalScrollView hScroll = new HorizontalScrollView(this);
+        HorizontalScrollView hScroll = new HorizontalScrollView(dialogContext);
         hScroll.setFillViewport(true);
         hScroll.addView(tv);
-        ScrollView vScroll = new ScrollView(this);
+        ScrollView vScroll = new ScrollView(dialogContext);
         vScroll.addView(hScroll);
 
         String title = currentType != null
                 ? entryDisplayName(currentType)
                 : getString(R.string.select_copy_text);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(title)
                 .setView(vScroll)
                 .setNeutralButton(R.string.translation_select_all, null)
@@ -1941,6 +1954,7 @@ public class CompareDexActivity extends BaseActivity {
                 .setNegativeButton(R.string.close, null)
                 .show();
         DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             tv.requestFocus();
             CharSequence content = tv.getText();
@@ -2609,28 +2623,41 @@ public class CompareDexActivity extends BaseActivity {
         File outFile = new File(downloadDir, outFileName);
 
         final String exportingLabel = getString(R.string.exporting);
-        final ProgressManager progress = new ProgressManager(this, true);
+        final ProgressManager progress = new ProgressManager(this, false)
+                .setCancellable(true)
+                .setOperation(getString(R.string.export))
+                .setFile(outFile.getName());
         progress.setText(exportingLabel);
         progress.show();
 
         final List<DexCompareEngine.ComparedClass> snapshot = new ArrayList<>(allClasses);
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             try {
-                writeMtcrArchive(outFile, snapshot, () -> false, (doneCount, total) ->
-                        AppExecutors.runOnUiIfAlive(CompareDexActivity.this,
-                                () -> progress.setText(exportingLabel + " (" + doneCount + "/" + total + ")")));
-                AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () -> {
-                    progress.dismiss();
-                    feedback(getString(R.string.exported_to_X, outFile.getAbsolutePath()));
+                writeMtcrArchive(outFile, snapshot, progress::isCancelling, (doneCount, total) -> {
+                    progress.setProgress(doneCount, total);
+                    progress.setItems(doneCount, total);
                 });
+                if (progress.isCancelling()) {
+                    CompareDexExportSupport.deleteQuietly(outFile);
+                    AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () -> feedback(R.string.cancelled));
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () ->
+                        feedback(getString(R.string.exported_to_X, outFile.getAbsolutePath())));
             } catch (Exception e) {
                 CompareDexExportSupport.deleteQuietly(outFile);
-                AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () -> {
-                    progress.dismiss();
-                    new ErrorUtil(CompareDexActivity.this).showError(e);
-                });
+                if (progress.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () -> feedback(R.string.cancelled));
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(CompareDexActivity.this, () ->
+                        new ErrorUtil(CompareDexActivity.this).showError(e));
+            } finally {
+                progress.onFinished();
+                progress.dismiss();
             }
         });
+        progress.bindFuture(future);
     }
 
     /**
@@ -2654,11 +2681,18 @@ public class CompareDexActivity extends BaseActivity {
         final List<DexCompareEngine.ComparedClass> snapshot = new ArrayList<>(allClasses);
         final CompareDexExportSupport.PendingSaveExport state =
                 new CompareDexExportSupport.PendingSaveExport(cacheFile);
+        final AtomicReference<ProgressManager> waitPmRef = new AtomicReference<>();
 
         AppExecutors.io().execute(() -> {
             Throwable err = null;
             try {
-                writeMtcrArchive(cacheFile, snapshot, state::isCancelled, null);
+                writeMtcrArchive(cacheFile, snapshot, state::isCancelled, (doneCount, total) -> {
+                    ProgressManager wp = waitPmRef.get();
+                    if (wp != null) {
+                        wp.setProgress(doneCount, total);
+                        wp.setItems(doneCount, total);
+                    }
+                });
             } catch (Throwable t) {
                 err = t;
             }
@@ -2687,10 +2721,30 @@ public class CompareDexActivity extends BaseActivity {
             File target = new File(files[0]);
             CompareDexExportSupport.PendingSaveExport.Action action = state.onTargetChosen(target);
             if (action == CompareDexExportSupport.PendingSaveExport.Action.WAIT_FOR_CACHE) {
-                ProgressManager waitProgress = new ProgressManager(this, true);
+                ProgressManager waitProgress = new ProgressManager(this, false)
+                        .setCancellable(true)
+                        .setOperation(getString(R.string.export))
+                        .setFile(target.getName());
                 waitProgress.setText(getString(R.string.preparing_file));
-                if (state.attachWaitingDismiss(waitProgress::dismiss)) {
+                waitProgress.onCancel(() -> {
+                    waitPmRef.set(null);
+                    CompareDexExportSupport.PendingSaveExport.Action cancelAction = state.onWaitingCancelled();
+                    if (cancelAction == CompareDexExportSupport.PendingSaveExport.Action.CLEANUP_CACHE) {
+                        CompareDexExportSupport.deleteQuietly(cacheFile);
+                    }
+                    waitProgress.onFinished();
+                    waitProgress.dismiss();
+                    feedback(R.string.cancelled);
+                });
+                waitPmRef.set(waitProgress);
+                if (state.attachWaitingDismiss(() -> {
+                    waitPmRef.set(null);
+                    waitProgress.onFinished();
+                    waitProgress.dismiss();
+                })) {
                     waitProgress.show();
+                } else {
+                    waitPmRef.set(null);
                 }
             } else {
                 AppExecutors.io().execute(() -> handlePendingSaveAction(state, action));

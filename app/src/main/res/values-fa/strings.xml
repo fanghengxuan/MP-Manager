@@ -10,7 +10,6 @@
     <string name="accent_color">رنگ تأکیدی</string>
     <string name="accent_custom_value">سفارشی (%1$s)</string>
     <string name="accent_follow_material">پیروی از رنگ متریال</string>
-    <string name="access_mode">حالت دسترسی</string>
     <string name="accessibility_permission_description">لطفاً خدمات دسترسی را برای %1$s فعال کنید تا بتوانید از ناظر لایه (Layout Inspector) استفاده کنید.</string>
     <string name="accessibility_permission_title">قابلیت دسترسی</string>
     <string name="accessibility_service_description">ما از خدمات دسترسی برای پایش رویدادهای تغییر وضعیت پنجره استفاده می‌کنیم. تمام اطلاعات به‌صورت محلی پردازش می‌شوند و هیچ‌گونه گزارشی ذخیره نمی‌گردد.</string>
@@ -446,7 +445,6 @@
     <string name="decode_types">انواع رمزگشایی</string>
     <string name="decompile">تجزیه</string>
     <string name="decompile_options">گزینه‌های تجزیه</string>
-    <string name="decompile_reandroid_apkeditor">تجزیه (REAndroid APKEditor)</string>
     <string name="decompiled_to">به %1$s تجزیه شد</string>
     <string name="decompiling">در حال تجزیه…</string>
     <string name="decrease_indent">کاهش تورفتگی</string>
@@ -1598,7 +1596,6 @@
     <string name="playback_error">خطای پخش</string>
     <string name="player_settings">تنظیمات پخش‌کننده</string>
     <string name="plugin_create_shortcut">ایجاد میانبر</string>
-    <string name="plugin_expand">گسترش</string>
     <string name="plugin_info">اطلاعات افزونه</string>
     <string name="plugin_infos">افزونه‌ها در قالب برنامه‌های اندروید توسعه می‌یابند. با نصب هر یک از آن‌ها، نام آن در این فهرست ظاهر خواهد شد. در نخستین نوبت استفاده، از شما خواسته می‌شود تا اثر انگشت گواهی آن را با آنچه توسط توسعه‌دهنده منتشر شده است، تطبیق داده و تأیید کنید. در صورت تغییر این اثر انگشت، به شما هشدار داده خواهد شد. یک افزونه می‌تواند مواردی را به نوار کناری، بخش تنظیمات، فهرست پرونده، ویرایشگر متن یا جعبه گفتگوی APK اضافه کند. هر افزونه در پردازش اختصاصی خود و با دسترسی‌های مختص به خود اجرا می‌شود؛ بنابراین، تا زمانی که صراحتاً اجازه دسترسی به ذخیره‌سازی را به آن ندهید، افزونه نمی‌تواند پرونده‌های شما را بخواند. برای ساخت آن، ماژول samples/plugin-sample را رونوشت کنید، قلاب‌های (hooks) مورد استفاده خود را در پرونده manifest تعریف نمایید و از رشته‌های قرارداد موجود در PluginContracts پیروی کنید. سپس یک پرونده APK بسازید، آن را در هر مکانی میزبانی کنید و اثر انگشت آن را با کاربران خود به اشتراک بگذارید.</string>
     
@@ -1619,7 +1616,6 @@
     
     <string name="preferences">تنظیمات برگزیده</string>
     <string name="preserve_mtime">هنگام رونوشت، تاریخ اصلی حفظ شود</string>
-    <string name="press_again_msg">برای لغو دوباره ضربه بزنید</string>
     <string name="press_back_again_to_exit">برای خروج دوباره ضربه بزنید</string>
     <string name="preview">پیش‌نمایش</string>
     <string name="preview_sample_name">سند نمونه.pdf</string>
@@ -1729,7 +1725,6 @@
     <string name="remove_negative_button">حذف دکمه منفی</string>
     <string name="remove_neutral_button">حذف دکمه خنثی</string>
     <string name="remove_positive_button">حذف دکمه مثبت</string>
-    <string name="remove_signature">حذف امضا</string>
     <string name="remove_toasts_info">این کار پرونده APK را تجزیه (دیکامپایل) کرده، تمام فراخوانی‌های Toast.makeText/show را از کدهای اسمالی حذف می‌کند و سپس مجدداً آن را بازسازی (ری‌کامپایل) می‌نماید. ادامه می‌دهید؟</string>
     <string name="removed">حذف شد</string>
     <string name="removed_metadata_fromxofx">%1$d مورد metadata از %2$d مورد حذف شد</string>
@@ -2220,30 +2215,18 @@
     <string name="tools_hub_certificate">گواهی (SHA-256):</string>
     <string name="tools_hub_disable">غیرفعال</string>
     
-    <string name="tools_hub_get">دریافت</string>
 
-    <string name="tools_hub_installed_toast">‏%1$s نصب شد</string>
     <string name="tools_hub_loading">در حال بارگذاری</string>
 
-    <string name="tools_hub_not_apk">این یک پرونده apk نیست</string>
     <string name="tools_hub_not_trusted">مورد اعتماد نیست</string>
-    <string name="tools_hub_open">باز کردن</string>
 
-    <string name="tools_hub_pick_apk">انتخاب %1$s.apk</string>
-    <string name="tools_hub_refresh_failed">تازه‌سازی نشد، کارنمای ذخیره شده حفظ شد</string>
-    <string name="tools_hub_refresh_packs">تازه‌سازی بسته‌ها</string>
-    <string name="tools_hub_refreshing">در حال تازه‌سازی کارنمای بسته‌ها...</string>
     <string name="tools_hub_remove">حذف</string>
-    <string name="tools_hub_remove_msg">این بسته و %1$d ابزار آن حذف شود؟</string>
     
     <string name="tools_hub_status">وضعیت:</string>
     
     <string name="tools_hub_theme">طرح زمینه</string>
-    <string name="tools_hub_tool_packs">بسته‌های ابزار</string>
     <string name="tools_hub_trust">اعتماد</string>
     <string name="tools_hub_trusted">مورد اعتماد</string>
-    <string name="tools_hub_update">به‌روزرسانی</string>
-    <string name="tools_hub_updated">کارنما به‌روز شد</string>
     <string name="tools_section">ابزارها</string>
     <string name="top">بالا</string>
     <string name="top_to_bottom">بالا به پایین</string>

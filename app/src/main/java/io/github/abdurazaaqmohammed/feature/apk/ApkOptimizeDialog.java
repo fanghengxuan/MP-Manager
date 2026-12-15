@@ -52,7 +52,7 @@ import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.io.TransferControl;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
-import io.github.codehasan.colorpicker.extensions.Extensions;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 
 /**
  * Unified Optimize APK dialog shared by single-APK actions and multi-APK batch selection.
@@ -62,6 +62,17 @@ public final class ApkOptimizeDialog {
     private static final int MAX_PASSES_LIMIT = 5;
 
     private ApkOptimizeDialog() {
+    }
+
+    private static void feedback(android.app.Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(android.app.Activity activity,
+                                 @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
     }
 
     public static void show(MainActivity context, DialogUtil dialogUtil, UIHelper uiHelper, List<File> apks) {
@@ -421,9 +432,11 @@ public final class ApkOptimizeDialog {
     private static void runOptimize(MainActivity context, List<File> targets,
                                     boolean deepOpt, boolean delFiles, boolean sign,
                                     SignWrapper wrapper, SharedPreferences settings) {
-        ProgressManager pm = new ProgressManager(context, targets.size() <= 1)
+        ProgressManager pm = new ProgressManager(context, false)
                 .setOperation(R.string.opt)
                 .setFile(targets.get(0))
+                .setProgress(0, 100)
+                .setItems(0, targets.size())
                 .setControllable(true)
                 .keepAliveInBackground()
                 .show();
@@ -437,13 +450,19 @@ public final class ApkOptimizeDialog {
             boolean cancelled = false;
             Throwable lastError = null;
             StringBuilder failures = new StringBuilder();
+            int totalTargets = Math.max(1, targets.size());
             try {
                 for (int i = 0; i < targets.size(); i++) {
                     control.checkpoint();
                     File apk = targets.get(i);
+                    int itemStart = (i * 100) / totalTargets;
+                    int itemEnd = ((i + 1) * 100) / totalTargets;
+                    boolean willSign = sign && wrapper != null;
+                    int splitPct = willSign ? itemStart + ((itemEnd - itemStart) * 80) / 100 : itemEnd;
                     pm.setFile(apk);
+                    pm.setProgress(itemStart, 100);
+                    pm.setItems(i, totalTargets);
                     if (targets.size() > 1) {
-                        pm.setProgress(i, targets.size());
                         String msg = context.rss.getString(R.string.optimizing, apk.getName())
                                 + " (" + (i + 1) + '/' + targets.size() + ')';
                         pm.setText(msg);
@@ -453,17 +472,25 @@ public final class ApkOptimizeDialog {
                         File opt;
                         if (deepOpt) {
                             logger.logMessage(context.rss.getString(R.string.deep_optimize_running));
+                            pm.setProgress(itemStart + ((splitPct - itemStart) * 20) / 100, 100);
                             ApkDeepOptimizer.Result res = ApkDeepOptimizer.optimizeWithReport(
                                     context, apk, filesToDelete, settings, logger, control);
                             opt = res.file;
                             if (res.report.fellBackToRepack) fellBack++;
+                            pm.setProgress(splitPct, 100);
                         } else {
-                            opt = ApkOptimizer.optimize(context, apk, delFiles, settings, logger);
+                            opt = ApkOptimizer.optimize(context, apk, delFiles, settings, logger, control,
+                                    (done, total, name) -> {
+                                        pm.setScaledProgress(done, total, itemStart, splitPct);
+                                        pm.setFile(name);
+                                    });
                         }
-                        if (sign && wrapper != null) {
+                        if (willSign) {
                             control.checkpoint();
-                            wrapper.signApk(opt);
+                            wrapper.signApk(opt, pm, splitPct, itemEnd);
                         }
+                        pm.setProgress(itemEnd, 100);
+                        pm.setItems(i + 1, totalTargets);
                     } catch (TransferCancelledException cancelledEx) {
                         cancelled = true;
                         break;
@@ -501,18 +528,19 @@ public final class ApkOptimizeDialog {
                 if (finalFailed == 1 && targets.size() == 1 && finalLastError != null) {
                     new ErrorUtil(host).showError(finalLastError);
                 } else if (finalFailed > 0) {
-                    Extensions.showMessage(host, uiContext.rss.getString(R.string.opt_done)
+                    feedback(host, uiContext.rss.getString(R.string.opt_done)
                             + " (" + finalFailed + " failed)");
                     logger.logMessage("Failures:\n" + finalFailures);
                 } else if (finalFellBack > 0) {
-                    Extensions.showMessage(host, uiContext.rss.getString(R.string.deep_optimize_fallback_notice));
+                    feedback(host, uiContext.rss.getString(R.string.deep_optimize_fallback_notice));
                 } else if (targets.size() > 1 || deepOpt) {
-                    Extensions.showMessage(host, uiContext.rss.getString(R.string.opt_done));
+                    feedback(host, uiContext.rss.getString(R.string.opt_done));
                 }
                 if (host instanceof MainActivity main) main.refreshAllPanes();
             });
         }, "apk-optimize");
         worker.setDaemon(true);
+        pm.bindThread(worker);
         worker.start();
     }
 }

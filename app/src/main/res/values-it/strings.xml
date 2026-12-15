@@ -175,7 +175,6 @@
 <string name="save_in_background">Compila in background (salvataggio più rapido, consuma più batteria)</string>
 <string name="navigation_drawer_open">Apri il pannello di navigazione</string>
 <string name="navigation_drawer_close">Chiudi il pannello di navigazione</string>
-<string name="press_again_msg">Premi di nuovo Indietro per annullare</string>
 <string name="press_back_again_to_exit">Premi di nuovo Indietro per uscire</string>
 <string name="error">Errore</string>
 <string name="error_x">Errore: %1$s</string>
@@ -818,7 +817,6 @@
 <string name="descending">Decrescente</string>
 <string name="select_none">Deseleziona tutti</string>
 <string name="new_key">Nuova chiave</string>
-<string name="access_mode">Modalità di accesso</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizuku non in esecuzione</string>
 <string name="shizuku_running_no_perm">Shizuku in esecuzione, autorizzazione mancante</string>
@@ -1039,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">Mostra i plugin nel pannello laterale</string>
 
 <string name="plugin_create_shortcut">Crea collegamento</string>
-<string name="plugin_expand">Espandi</string>
 <string name="plugin_shortcut_done">Richiesta di collegamento inviata</string>
 <string name="plugin_shortcut_unsupported">Il launcher non consente i collegamenti</string>
 <string name="plugin_shortcut_old_android">I collegamenti richiedono Android 8 o successivo</string>
@@ -1110,25 +1107,13 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="translation_dict_dir_failed">Impossibile creare la cartella dei dizionari</string>
 <string name="accent_follow_material">Segui colore material</string>
 <string name="accent_custom_value">Personalizzato (%1$s)</string>
-<string name="tools_hub_refresh_packs">Aggiorna i pacchetti</string>
-<string name="tools_hub_refreshing">Aggiornamento del catalogo dei pacchetti…</string>
-<string name="tools_hub_updated">Catalogo aggiornato</string>
-<string name="tools_hub_refresh_failed">Aggiornamento non riuscito; il catalogo memorizzato resta disponibile</string>
 <string name="tools_hub_status">Stato:</string>
 <string name="tools_hub_trusted">Attendibile</string>
 <string name="tools_hub_not_trusted">Non attendibile</string>
 <string name="tools_hub_app_info">Informazioni app</string>
 <string name="tools_hub_disable">Disattiva</string>
 <string name="tools_hub_trust">Considera attendibile</string>
-<string name="tools_hub_tool_packs">Pacchetti di strumenti</string>
-<string name="tools_hub_remove_msg">Rimuovere questo pacchetto e i suoi %1$d strumenti?</string>
 <string name="tools_hub_remove">Rimuovi</string>
-<string name="tools_hub_update">Aggiorna</string>
-<string name="tools_hub_open">Apri</string>
-<string name="tools_hub_get">Ottieni</string>
-<string name="tools_hub_pick_apk">Seleziona %1$s.apk</string>
-<string name="tools_hub_not_apk">Il file non è un APK</string>
-<string name="tools_hub_installed_toast">%1$s installato</string>
 <string name="tools_hub_certificate">Certificato (SHA-256):</string>
 <string name="tools_hub_cert_unavailable">(non disponibile)</string>
 <string name="tool_default_title">Strumento</string>
@@ -1636,14 +1621,12 @@ Le stringhe vengono inviate al servizio esterno che hai configurato.</string>
 <string name="last_updated_date">Data ultimo aggiornamento</string>
 <string name="first_install_date">Data prima installazione</string>
 <string name="sign_apk">Firma APK</string>
-<string name="decompile_reandroid_apkeditor">Decompila (REAndroid APKEditor)</string>
 <string name="optimize_apk">Ottimizza APK</string>
 <string name="refactor_obfuscated_resource_names">Rifattorizza nomi risorse offuscati</string>
 <string name="protect_reandroid_apkeditor">Proteggi (REAndroid APKEditor)</string>
 <string name="clone_apk">Clona APK</string>
 <string name="add_toast_dialog">Aggiungi Toast / Dialog</string>
 <string name="remove_all_toasts">Rimuovi tutti i toast</string>
-<string name="remove_signature">Rimuovi firma</string>
 <string name="signature_health">Stato della firma</string>
 <string name="manifest_toggles">Interruttori del manifest</string>
 <string name="open_url">Apri URL</string>

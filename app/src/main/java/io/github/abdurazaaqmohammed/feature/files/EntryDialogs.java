@@ -12,6 +12,7 @@ import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.CopyConflictDialog;
 import io.github.abdurazaaqmohammed.ui.main.FileOperationsHelper;
@@ -38,6 +39,7 @@ import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
 import android.text.InputType;
@@ -80,6 +82,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Future;
 
 /**
  * Rename/delete/compress entry dialogs extracted from MainFilesArrayAdapter.
@@ -117,6 +120,17 @@ public class EntryDialogs {
     // the two details-overload sites and the recycle-bin undo action below
     // deliberately stay on Extensions (MpFeedback has no details/action
     // variants, and those dialogs stay open or need the action visible).
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private static void feedback(android.app.Activity activity, CharSequence message) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
@@ -382,7 +396,7 @@ public class EntryDialogs {
             recycleCb = null;
             deleteDialog.setMessage(context.rss.getString(R.string.confirm_delete_f, filesToDisplay));
         }
-        deleteDialog.setTitle(context.rss.getString(R.string.warning)).setPositiveButton(context.rss.getString(R.string.yes), (dialog3, which) -> {
+        DialogInterface.OnClickListener performDelete = (dialog3, which) -> {
             SignWrapper[] wrapper = new SignWrapper[1];
             final boolean targetInsideBin = isTargetInsideBin;
             Runnable doDelete = () -> {
@@ -391,7 +405,7 @@ public class EntryDialogs {
                 pm.setControllable(true);
                 pm.setOperation(R.string.op_deleting);
                 pm.show();
-                AppExecutors.io().execute(() -> {
+                Future<?> future = AppExecutors.io().submit(() -> {
                     try {
                         if (isInZip && !deferStage) {
                             if (UiPrefs.genBackup(context)) FileUtils.backupOnce(zipFile);
@@ -432,9 +446,14 @@ public class EntryDialogs {
                                 pm.setPaths(zipFile != null ? zipFile.getAbsolutePath() : null,
                                         selected.get(0).getFullPath());
                             }
-                            fileOps.deleteZipEntry(selected.toArray(new ZipEntryInfo[0]));
-                            pm.setProgress(Math.max(1, selected.size()), Math.max(1, selected.size()));
-                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
+                            fileOps.deleteZipEntry(pm.control(), selected.toArray(new ZipEntryInfo[0]));
+                            boolean willSign = !deferStage && sign[0] && wrapper[0] != null;
+                            pm.setProgress(willSign ? 60 : Math.max(1, selected.size()), willSign ? 100 : Math.max(1, selected.size()));
+                            if (willSign) {
+                                pm.control().checkpoint();
+                                pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                                wrapper[0].signApk(zipFile, pm, 60, 100);
+                            }
                             File changedZip = zipFile != null ? zipFile
                                     : (selected.isEmpty() ? null : selected.get(0).getZipFile());
                             if (!deferStage) context.offerOuterUpdate(changedZip, pane1);
@@ -444,12 +463,18 @@ public class EntryDialogs {
                             pm.setFile(entry.getName());
                             pm.setPaths(entry.getZipFile() != null ? entry.getZipFile().getAbsolutePath() : null,
                                     entry.getFullPath());
-                            fileOps.deleteZipEntry(entry);
-                            pm.setProgress(1, 1);
-                            if (!deferStage && sign[0]) wrapper[0].signApk(zipFile);
+                            fileOps.deleteZipEntry(pm.control(), entry);
+                            boolean willSign = !deferStage && sign[0] && wrapper[0] != null;
+                            pm.setProgress(willSign ? 60 : 1, willSign ? 100 : 1);
+                            if (willSign) {
+                                pm.control().checkpoint();
+                                pm.setText(context.rss.getString(R.string.signing, zipFile.getName()));
+                                wrapper[0].signApk(zipFile, pm, 60, 100);
+                            }
                             if (!deferStage) context.offerOuterUpdate(zipFile, pane1);
                             context.handler.post(state::clearSelection);
                         }
+                        pm.onFinished();
                         pm.dismiss();
                         if (toBin && !binnedOrigins.isEmpty()) {
                             context.handler.post(() -> Extensions.showMessageWithAction(
@@ -464,6 +489,7 @@ public class EntryDialogs {
                                     feedback(context, R.string.moved_to_recycle_bin));
                         }
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled delete is the user's own choice, not a
                         // failure worth reporting. What was already removed
@@ -475,6 +501,7 @@ public class EntryDialogs {
                         if (!TransferCancelledException.isCancellation(e)) new ErrorUtil(context).showError(e);
                     }
                 });
+                pm.bindFuture(future);
             };
             Runnable proceedWithAuth = () -> {
                 if (!deferStage && sign[0]) SignWrapper.requireAuth(context, sw -> {
@@ -512,18 +539,28 @@ public class EntryDialogs {
                     }
                 }
                 if (inKeyDir) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.warning_dangerous_directory)
                             .setMessage(R.string.warn_delete_s)
                             .setPositiveButton(R.string.delete, (d, w) -> proceedWithAuth.run())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     proceedWithAuth.run();
                 }
             };
             checkAndRun.run();
-        }).setNegativeButton(android.R.string.cancel, null);
+        };
+        if (!UiPrefs.confirmDelete(context)) {
+            // Confirmation toggled off: run the same guarded delete flow
+            // directly. The Dead Man and key-directory checks inside
+            // checkAndRun still apply, and the branches above have already
+            // seeded the autosign/recycle-bin choices from their prefs.
+            performDelete.onClick(null, DialogInterface.BUTTON_POSITIVE);
+            return;
+        }
+        deleteDialog.setTitle(context.rss.getString(R.string.warning))
+                .setPositiveButton(context.rss.getString(R.string.yes), performDelete)
+                .setNegativeButton(android.R.string.cancel, null);
         AlertDialog shownDelete = deleteDialog.create();
         dialogUtil.styleAlertDialog(shownDelete);
         appendDeleteSize(shownDelete, customMsgView, isInZip, multi, file, values);
@@ -1130,7 +1167,7 @@ public class EntryDialogs {
         pm.setControllable(true);
         pm.show();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(context);
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             final File[] outerStageRef = new File[1];
             try {
                 List<File> sources = new ArrayList<>();
@@ -1181,6 +1218,7 @@ public class EntryDialogs {
                             compressStageTmp.mkdirs();
                             readableSources = new ArrayList<>();
                             for (File s : sources) {
+                                pm.control().checkpoint();
                                 if (PrivilegeManager.Staging.needsStaging(context, s)) {
                                     File stagedChild = new File(compressStageTmp, s.getName());
                                     if (s.isDirectory()) PrivilegeManager.Files.stageTree(context, s.getAbsolutePath(), stagedChild);
@@ -1190,8 +1228,11 @@ public class EntryDialogs {
                             }
                         } catch (Exception e) {
                             if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
+                            pm.onFinished();
                             pm.dismiss();
-                            new ErrorUtil(context).showError(e);
+                            if (!TransferCancelledException.isCancellation(e)) {
+                                new ErrorUtil(context).showError(e);
+                            }
                             return;
                         }
                     }
@@ -1270,8 +1311,10 @@ public class EntryDialogs {
                         else if (finalToSaf) SafFs.copyFrom(finalOutput, (SafFile) outputZip.getParentFile(), "application/zip");
                         pm.setProgress(totalSources, totalSources);
                         pm.setBytes(totalBytes, totalBytes);
+                        pm.onFinished();
                         pm.dismiss();
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled compression leaves an unusable archive
                         // behind, so it is removed rather than kept.
@@ -1303,9 +1346,11 @@ public class EntryDialogs {
                         else if (finalToSaf) SafFs.copyFrom(finalOutput, (SafFile) outputZip.getParentFile(), null);
                         pm.setProgress(totalSources, totalSources);
                         pm.setBytes(totalBytes, totalBytes);
+                        pm.onFinished();
                         pm.dismiss();
                         context.handler.post(context::reloadCurrentFolder);
                     } catch (Exception e) {
+                        pm.onFinished();
                         pm.dismiss();
                         // A cancelled compression leaves an unusable archive
                         // behind, so it is removed rather than kept.
@@ -1320,6 +1365,7 @@ public class EntryDialogs {
                 }
                 outerStageRef[0] = null;
             } catch (Throwable t) {
+                pm.onFinished();
                 pm.dismiss();
                 if (outerStageRef[0] != null) Util.deleteDir(outerStageRef[0]);
                 if (!TransferCancelledException.isCancellation(t) && !pm.control().isCancelled()) {
@@ -1327,5 +1373,6 @@ public class EntryDialogs {
                 }
             }
         });
+        pm.bindFuture(future);
     }
 }

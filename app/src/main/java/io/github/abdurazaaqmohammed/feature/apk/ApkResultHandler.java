@@ -8,7 +8,11 @@ import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
 import io.github.abdurazaaqmohammed.re.apk.ApkSignaturePreserver;
 import io.github.abdurazaaqmohammed.re.apk.SignWrapper;
 import io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt;
+import androidx.appcompat.app.AlertDialog;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveBackupUtil;
@@ -59,6 +63,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.concurrent.Future;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,6 +96,17 @@ public class ApkResultHandler {
 
     private void feedback(@androidx.annotation.StringRes int resId) {
         feedback(activity.getString(resId));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
     }
 
     public void handleModifiedFileResult(Uri uri) {
@@ -162,7 +178,9 @@ public class ApkResultHandler {
         Log.d(TAG, "offering archive update: " + path + " -> " + zipFile.getName()
                 + " entry=" + entryPath);
                     SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(activity);
-                    LinearLayout ll = (LinearLayout) LayoutInflater.from(activity).inflate(R.layout.item_modified_dialog, null);
+                    MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+                    android.content.Context dialogContext = builder.getContext();
+                    LinearLayout ll = (LinearLayout) LayoutInflater.from(dialogContext).inflate(R.layout.item_modified_dialog, null);
                     String zipFileName = zipFile.getName();
                     boolean isApk = ApkIconHelper.isApkArchiveName(zipFileName);
                     ll.<TextView>findViewById(R.id.modifiedText).setText(activity.rss.getString(R.string.file_modified_x, modifiedFileName, (isApk ? "APK" : "ZIP")));
@@ -183,7 +201,7 @@ public class ApkResultHandler {
                     }
                     autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
                     signSettingsRow.setOnClickListener(activity.uiHelper.showSignSettingsDialog());
-                    new MaterialAlertDialogBuilder(activity)
+                    applyDialogChrome(DialogUtil.showHorizontal(builder
                         .setTitle(activity.getString(R.string.file_modified))
                         .setView(ll)
                         .setPositiveButton(activity.getString(R.string.yes), (dialog, which) -> {
@@ -195,14 +213,21 @@ public class ApkResultHandler {
                                     resultLease.close();
                                     return;
                                 }
-                                ProgressManager pm = new ProgressManager(activity, true).show();
+                                ProgressManager pm = new ProgressManager(activity, false)
+                                        .setCancellable(true)
+                                        .setProgress(0, 100)
+                                        .setFile(modifiedFileName)
+                                        .show();
                                 pm.setText(activity.rss.getString(R.string.adding, modifiedFileName));
-                                AppExecutors.io().execute(() -> {
+                                Future<?> future = AppExecutors.io().submit(() -> {
                                     try (DexWorkspaceStore.Lease writeLease = DexWorkspaceStore.retain(new File(path))) {
+                                    pm.control().checkpoint();
+                                    pm.setProgress(15, 100);
                                     List<String> addedNames = new ArrayList<>();
                                     byte[] preservedSigBlock = isApk ? ApkSignaturePreserver.extractSigningBlock(zipFile) : null;
                                     char[] cachedPassword = ArchiveBrowseUtil.getCachedPassword(zipFile);
                                     try (ZipFile zf = ZipCompat.openZip(zipFile, cachedPassword)) {
+                                        pm.control().checkpoint();
                                         if (modifiedFileName.startsWith("classes") && modifiedFileName.endsWith(".dex")) {
                                             File modifiedFile = new File(path);
                                             File folder = modifiedFile.getParentFile();
@@ -210,15 +235,17 @@ public class ApkResultHandler {
                                             if (dexFiles == null || dexFiles.length == 0) throw new IOException("No dex files found");
                                             boolean changed = false;
                                             for (File dexFile : dexFiles) {
+                                                pm.control().checkpoint();
                                                 if (ArchiveBackupUtil.isEntryChanged(zf, dexFile.getName(), dexFile)) changed = true;
                                             }
                                             if (!changed) {
                                                 // Nothing actually differs, so leave the
                                                 // archive (and its backup) untouched.
-                                                pm.dismiss();
                                                 activity.handler.post(() -> feedback(R.string.archive_unchanged));
                                                 return;
                                             }
+                                            pm.control().checkpoint();
+                                            pm.setProgress(35, 100);
                                             if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(zipFile);
                                             for (File dexFile : dexFiles) {
                                                 addedNames.add(dexFile.getName());
@@ -235,11 +262,13 @@ public class ApkResultHandler {
                                         } else {
                                             File replacement = new File(path);
                                             String targetEntry = entryName != null ? entryName : modifiedFileName;
+                                            pm.control().checkpoint();
                                             if (!ArchiveBackupUtil.isEntryChanged(zf, targetEntry, replacement)) {
-                                                pm.dismiss();
                                                 activity.handler.post(() -> feedback(R.string.archive_unchanged));
                                                 return;
                                             }
+                                            pm.control().checkpoint();
+                                            pm.setProgress(35, 100);
                                             if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(zipFile);
                                             addedNames.add(modifiedFileName);
                                             String target = entryName != null ? entryName : modifiedFileName;
@@ -273,17 +302,21 @@ public class ApkResultHandler {
                                             }
                                         }
                                     } catch (Exception e) {
-                                        pm.dismiss();
+                                        if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                            activity.handler.post(() -> feedback(R.string.cancelled));
+                                            return;
+                                        }
                                         new ErrorUtil(activity).showError(e);
                                         return;
                                     }
                                     try {
+                                        pm.control().checkpoint();
+                                        pm.setProgress(sign[0] ? 65 : 100, 100);
                                         if (sign[0]) {
-                                            wrapper[0].signApk(zipFile);
+                                            wrapper[0].signApk(zipFile, pm, 65, 100);
                                         } else if (preservedSigBlock != null) {
                                             ApkSignaturePreserver.injectSigningBlock(zipFile, preservedSigBlock);
                                         }
-                                        pm.dismiss();
                                         activity.handler.post(() -> {
                                             try {
                                                 RecyclerView.Adapter a = activity.getCurrentPane().getAdapter();
@@ -299,20 +332,24 @@ public class ApkResultHandler {
                                         });
                                         activity.handler.post(() -> chainUpdateOuter(zipFile, wrapper, sign[0], pane1, 0));
                                     } catch (Exception e) {
-                                        pm.dismiss();
-                                        new ErrorUtil(activity).showError(e);
+                                        if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                                            new ErrorUtil(activity).showError(e);
+                                        }
                                     }
                                     } finally {
+                                        pm.onFinished();
+                                        pm.dismiss();
                                         resultLease.close();
                                     }
                                 });
+                                pm.bindFuture(future);
                             };
                             if (sign[0]) SignWrapper.requireAuth(activity, sw -> {
                                 wrapper[0] = sw;
                                 doWork.run();
                             }, resultLease::close); else doWork.run();
                         }).setNegativeButton(activity.rss.getString(android.R.string.cancel), (dialog, which) -> resultLease.close())
-                        .setOnCancelListener(dialog -> resultLease.close()).show();
+                        .setOnCancelListener(dialog -> resultLease.close())));
     }
 
     private void stageModifiedFileResult(
@@ -425,12 +462,11 @@ public class ApkResultHandler {
             return;
         }
         if (session.isExternallyModified()) {
-            new MaterialAlertDialogBuilder(activity)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(activity)
                     .setTitle(R.string.warning)
                     .setMessage(activity.getString(R.string.archive_externally_modified, zipFile.getName()))
                     .setPositiveButton(android.R.string.ok, (d, w) -> promptSigningAndCommit(session, pane1, onCommitted))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null)));
             return;
         }
         promptSigningAndCommit(session, pane1, onCommitted);
@@ -447,7 +483,9 @@ public class ApkResultHandler {
             return;
         }
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(activity);
-        LinearLayout ll = (LinearLayout) LayoutInflater.from(activity).inflate(R.layout.item_modified_dialog, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        android.content.Context dialogContext = builder.getContext();
+        LinearLayout ll = (LinearLayout) LayoutInflater.from(dialogContext).inflate(R.layout.item_modified_dialog, null);
         ll.<TextView>findViewById(R.id.modifiedText).setText(
                 activity.getString(R.string.archive_save_apk_message, session.pendingCount(), zipFile.getName()));
         CheckBox autosign = ll.findViewById(R.id.autosign);
@@ -459,7 +497,7 @@ public class ApkResultHandler {
         autosign.setOnCheckedChangeListener((buttonView, isChecked) ->
                 settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
         signSettingsRow.setOnClickListener(activity.uiHelper.showSignSettingsDialog());
-        new MaterialAlertDialogBuilder(activity)
+        applyDialogChrome(DialogUtil.showHorizontal(builder
                 .setTitle(R.string.save_archive_changes)
                 .setView(ll)
                 .setPositiveButton(R.string.archive_exit_save, (dialog, which) -> {
@@ -471,8 +509,7 @@ public class ApkResultHandler {
                         executeStagedCommit(session, false, null, pane1, onCommitted);
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null)));
     }
 
     private void executeStagedCommit(
@@ -483,10 +520,15 @@ public class ApkResultHandler {
             @Nullable Runnable onCommitted) {
         File zipFile = session.archiveFile();
         int count = session.pendingCount();
-        ProgressManager pm = new ProgressManager(activity, true).show();
+        ProgressManager pm = new ProgressManager(activity, false)
+                .setCancellable(true)
+                .setProgress(0, 100)
+                .setFile(zipFile.getName())
+                .show();
         pm.setText(activity.getString(R.string.archive_saving_changes, count, zipFile.getName()));
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
                 boolean isApk = ApkIconHelper.isApkArchiveName(zipFile.getName());
                 byte[] preservedSigBlock = (isApk && !sign)
                         ? ApkSignaturePreserver.extractSigningBlock(zipFile) : null;
@@ -499,18 +541,24 @@ public class ApkResultHandler {
                 final ArchiveStagingCommitter.Result[] resultHolder = new ArchiveStagingCommitter.Result[1];
                 final boolean[] signedNow = {false};
                 ArchivePasswordPrompt.runWithPassword(activity, zipFile, true, pm::dismiss, password -> {
+                    pm.control().checkpoint();
+                    pm.setProgress(20, 100);
                     ArchiveStagingCommitter.Result res = ArchiveStagingCommitter.commit(
                             session, password, UiPrefs.genBackup(activity));
                     resultHolder[0] = res;
                     if (res == ArchiveStagingCommitter.Result.SAVED) {
+                        pm.control().checkpoint();
+                        pm.setProgress(sign ? 65 : 100, 100);
                         if (isApk && sign && signer != null) {
-                            signer.signApk(zipFile);
+                            signer.signApk(zipFile, pm, 65, 100);
                             signedNow[0] = true;
                         } else if (isApk && preservedSigBlock != null) {
                             ApkSignaturePreserver.injectSigningBlock(zipFile, preservedSigBlock);
                         }
                         ArchiveBrowseUtil.invalidateCache(zipFile);
                         ArchiveBrowseUtil.putCachedPassword(zipFile, password);
+                    } else {
+                        pm.setProgress(100, 100);
                     }
                 });
 
@@ -539,7 +587,6 @@ public class ApkResultHandler {
                     }
                 }
 
-                pm.dismiss();
                 final ArchiveStagingCommitter.Result finalRes = resultHolder[0];
                 final File finalStagedOuterZip = stagedOuterZip;
                 final MainActivity.ArchiveParent finalPromptOuter = promptOuter;
@@ -562,12 +609,17 @@ public class ApkResultHandler {
                     }
                 });
             } catch (Exception e) {
-                pm.dismiss();
-                if (!TransferCancelledException.isCancellation(e)) {
-                    activity.handler.post(() -> new ErrorUtil(activity).showError(e));
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    activity.handler.post(() -> feedback(R.string.cancelled));
+                    return;
                 }
+                activity.handler.post(() -> new ErrorUtil(activity).showError(e));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     public void offerOuterUpdate(File innerZip, boolean pane1) {
@@ -597,7 +649,7 @@ public class ApkResultHandler {
         if (!parent.outerZip().isFile() || !innerZip.isFile()) return;
         String innerName = innerZip.getName();
         String outerName = parent.outerZip().getName();
-        new MaterialAlertDialogBuilder(activity)
+        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(activity.getString(R.string.add_to_outer_title))
                 .setMessage(activity.getString(R.string.add_to_outer_msg, innerName, outerName))
                 .setPositiveButton(activity.getString(R.string.yes), (d, w) -> {
@@ -606,14 +658,21 @@ public class ApkResultHandler {
                     } catch (Exception ignored) {}
                     boolean outerApk = ApkIconHelper.isApkArchiveName(parent.outerZip().getName());
                     Runnable apply = () -> {
-                        ProgressManager pm = new ProgressManager(activity, true).show();
+                        ProgressManager pm = new ProgressManager(activity, false)
+                                .setCancellable(true)
+                                .setProgress(0, 100)
+                                .setFile(outerName)
+                                .show();
                         pm.setText(activity.rss.getString(R.string.adding, innerName));
-                        AppExecutors.io().execute(() -> {
+                        Future<?> future = AppExecutors.io().submit(() -> {
                             try {
+                                pm.control().checkpoint();
                                 boolean[] changed = {false};
                                 // Nested extraction caches the password on the outer
                                 // archive, independently of the inner archive's key.
                                 ArchivePasswordPrompt.runWithPassword(activity, parent.outerZip(), false, pm::dismiss, password -> {
+                                    pm.control().checkpoint();
+                                    pm.setProgress(25, 100);
                                     try (ZipFile zf = ZipCompat.openZip(parent.outerZip(), password)) {
                                         FileHeader original = zf.getFileHeader(parent.entryPath());
                                         if (original != null) {
@@ -624,11 +683,16 @@ public class ApkResultHandler {
                                             try (InputStream input = ZipCompat.openEntry(parent.outerZip(), parent.entryPath(), password)) {
                                                 byte[] buffer = new byte[16384];
                                                 int count;
-                                                while ((count = input.read(buffer)) != -1) stored.update(buffer, 0, count);
+                                                while ((count = input.read(buffer)) != -1) {
+                                                    pm.control().checkpoint();
+                                                    stored.update(buffer, 0, count);
+                                                }
                                             }
                                             // Unchanged bytes must not rewrite or re-sign.
                                             if (stored.getValue() == ArchiveBackupUtil.crc32Of(innerZip)) return;
                                         }
+                                        pm.control().checkpoint();
+                                        pm.setProgress(50, 100);
                                         ZipParameters zp = new ZipParameters();
                                         zp.setFileNameInZip(parent.entryPath());
                                         if (original != null) {
@@ -649,13 +713,15 @@ public class ApkResultHandler {
                                         if (UiPrefs.genBackup(activity)) FileUtils.backupOnce(parent.outerZip());
                                         zf.addFile(innerZip, zp);
                                     }
-                                    if (sign && outerApk && wrapper[0] != null)
-                                        wrapper[0].signApk(parent.outerZip());
+                                    pm.control().checkpoint();
+                                    boolean willSignOuter = sign && outerApk && wrapper[0] != null;
+                                    pm.setProgress(willSignOuter ? 65 : 100, 100);
+                                    if (willSignOuter)
+                                        wrapper[0].signApk(parent.outerZip(), pm, 65, 100);
                                     ArchiveBrowseUtil.invalidateCache(parent.outerZip());
                                     ArchiveBrowseUtil.putCachedPassword(parent.outerZip(), password);
                                     changed[0] = true;
                                 });
-                                pm.dismiss();
                                 activity.handler.post(() -> {
                                     try {
                                         if (changed[0]) feedback(activity.rss.getString(R.string.outer_updated_f, innerName, outerName));
@@ -663,10 +729,15 @@ public class ApkResultHandler {
                                     chainUpdateOuter(parent.outerZip(), wrapper, sign, pane1, depth + 1);
                                 });
                             } catch (Exception e) {
+                                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                                    new ErrorUtil(activity).showError(e);
+                                }
+                            } finally {
+                                pm.onFinished();
                                 pm.dismiss();
-                                if (!TransferCancelledException.isCancellation(e)) new ErrorUtil(activity).showError(e);
                             }
                         });
+                        pm.bindFuture(future);
                     };
                     if (sign && outerApk && wrapper[0] == null) {
                         SignWrapper.requireAuth(activity, sw -> {
@@ -675,8 +746,7 @@ public class ApkResultHandler {
                         });
                     } else apply.run();
                 })
-                .setNegativeButton(activity.getString(android.R.string.cancel), null)
-                .show();
+                .setNegativeButton(activity.getString(android.R.string.cancel), null)));
     }
 
     /**

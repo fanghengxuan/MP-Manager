@@ -6,7 +6,6 @@
     <string name="about_open_source_projects">โปรเจกต์โอเพนซอร์สที่ใช้</string>
     <string name="about_tap_for_license">แตะที่โปรเจกต์เพื่อดูใบอนุญาตและลิงก์ต้นทาง</string>
     <string name="about_version">เวอร์ชัน %1$s</string>
-    <string name="access_mode">โหมดการเข้าถึง</string>
     <string name="accessibility_permission_description">กรุณาเปิดใช้งานบริการช่วยการเข้าถึงสำหรับ %1$s เพื่อให้สามารถใช้ Layout Inspector ได้</string>
     <string name="accessibility_permission_title">การช่วยการเข้าถึง</string>
     <string name="accessibility_service_description">เราใช้บริการช่วยการเข้าถึงเพื่อติดตามเหตุการณ์การเปลี่ยนแปลงสถานะหน้าต่าง ข้อมูลทั้งหมดประมวลผลแบบออฟไลน์และไม่มีการบันทึก log</string>
@@ -251,7 +250,6 @@
     <string name="decode_types">ประเภทการถอดรหัส</string>
     <string name="decompile">ดีคอมไพล์</string>
     <string name="decompile_options">ตัวเลือกการดีคอมไพล์</string>
-    <string name="decompile_reandroid_apkeditor">ดีคอมไพล์ (REAndroid APKEditor)</string>
     <string name="decompiled_to">ดีคอมไพล์ไปยัง %1$s</string>
     <string name="decompiling">กำลังดีคอมไพล์…</string>
     <string name="decrease_indent">ลดการเยื้อง</string>
@@ -824,7 +822,6 @@
     <string name="pref_show_grid_lines_title">แสดงเส้นตาราง</string>
     <string name="preferences">การตั้งค่า</string>
     <string name="preserve_mtime">เก็บวันที่ต้นฉบับเมื่อคัดลอก</string>
-    <string name="press_again_msg">กดย้อนกลับอีกครั้งเพื่อยกเลิก</string>
     <string name="press_back_again_to_exit">กดย้อนกลับอีกครั้งเพื่อออก</string>
     <string name="preview">ตัวอย่าง</string>
     <string name="preview_sample_name">example_document.pdf</string>
@@ -906,7 +903,6 @@
     <string name="remove_negative_button">ลบปุ่มลบ</string>
     <string name="remove_neutral_button">ลบปุ่มกลาง</string>
     <string name="remove_positive_button">ลบปุ่มบวก</string>
-    <string name="remove_signature">ลบลายเซ็น</string>
     <string name="remove_toasts_info">การดำเนินการนี้จะดีคอมไพล์ APK ลบการเรียก Toast.makeText/show ทั้งหมดออกจากโค้ด smali แล้วคอมไพล์ใหม่ ดำเนินการต่อ?</string>
     <string name="removed">ลบแล้ว</string>
     <string name="removed_metadata_fromxofx">ลบ metadata จาก %1$d ของ %2$d</string>
@@ -1425,31 +1421,18 @@ androidx/
     <string name="folder_anim_slide_fade">สไลด์ + เฟด</string>
     
     <string name="plugin_create_shortcut">สร้างทางลัด</string>
-    <string name="plugin_expand">ขยาย</string>
     <string name="plugin_shortcut_done">ส่งคำขอทางลัดแล้ว</string>
     <string name="plugin_shortcut_unsupported">Launcher ไม่อนุญาตทางลัด</string>
     <string name="plugin_shortcut_old_android">ทางลัดต้องใช้ Android 8 ขึ้นไป</string>
     <string name="tools_hub_loading">กำลังโหลด</string>
     <string name="tools_hub_theme">ธีม</string>
-    <string name="tools_hub_refresh_packs">รีเฟรชแพ็ก</string>
-    <string name="tools_hub_refreshing">กำลังรีเฟรชแค็ตตาล็อกแพ็ก…</string>
-    <string name="tools_hub_updated">อัปเดตแค็ตตาล็อกแล้ว</string>
-    <string name="tools_hub_refresh_failed">รีเฟรชไม่ได้ ใช้แค็ตตาล็อกที่แคชไว้</string>
     <string name="tools_hub_status">สถานะ:</string>
     <string name="tools_hub_trusted">เชื่อถือได้</string>
     <string name="tools_hub_not_trusted">ไม่น่าเชื่อถือ</string>
     <string name="tools_hub_app_info">ข้อมูลแอป</string>
     <string name="tools_hub_disable">ปิดใช้งาน</string>
     <string name="tools_hub_trust">เชื่อถือ</string>
-    <string name="tools_hub_tool_packs">แพ็กเครื่องมือ</string>
-    <string name="tools_hub_remove_msg">ลบแพ็กนี้และเครื่องมือ %1$d รายการ?</string>
     <string name="tools_hub_remove">ลบ</string>
-    <string name="tools_hub_update">อัปเดต</string>
-    <string name="tools_hub_open">เปิด</string>
-    <string name="tools_hub_get">รับ</string>
-    <string name="tools_hub_pick_apk">เลือก %1$s.apk</string>
-    <string name="tools_hub_not_apk">ไม่ใช่ไฟล์ APK</string>
-    <string name="tools_hub_installed_toast">ติดตั้ง %1$s แล้ว</string>
     <string name="tools_hub_certificate">ใบรับรอง (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(ไม่พร้อมใช้งาน)</string>
     <string name="tool_default_title">เครื่องมือ</string>

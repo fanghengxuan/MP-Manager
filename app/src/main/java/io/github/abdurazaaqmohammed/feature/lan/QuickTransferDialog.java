@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
@@ -33,8 +34,9 @@ import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /**
  * MT's Quick transfer: send the selected files to another phone on the same
@@ -53,6 +55,16 @@ public final class QuickTransferDialog {
     private final TextView status;
     private AlertDialog dialog;
     private LanTransferNsd.Registration discovery;
+
+    private static void feedback(MainActivity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(MainActivity activity, @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
+    }
 
     private QuickTransferDialog(MainActivity activity, List<File> files) {
         this.activity = activity;
@@ -140,7 +152,7 @@ public final class QuickTransferDialog {
             }
         }
         if (sendable.isEmpty()) {
-            Extensions.showMessage(activity, R.string.quick_transfer_no_files);
+            feedback(activity, R.string.quick_transfer_no_files);
             return;
         }
         new QuickTransferDialog(activity, sendable).open();
@@ -343,46 +355,61 @@ public final class QuickTransferDialog {
     }
 
     private void send(String host, int port, String pin, String peerName) {
-        ProgressManager progress = new ProgressManager(activity, false).show();
-        progress.setText(activity.getString(R.string.quick_transfer_connecting));
+        ProgressManager progress = new ProgressManager(activity, false)
+                .setOperation(R.string.quick_transfer_title)
+                .setText(activity.getString(R.string.quick_transfer_connecting))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
         long totalBytes = 0;
         for (File file : files) totalBytes += Math.max(0, file.length());
         final long overall = Math.max(1, totalBytes);
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             LanTransferClient client = new LanTransferClient();
             int sent = 0;
             long bytesBefore = 0;
             String failure = null;
+            boolean cancelled = false;
             try {
-                client.info(host, port);
+                progress.setItems(0, files.size());
+                client.info(host, port, progress.control());
                 for (int i = 0; i < files.size(); i++) {
+                    progress.control().checkpoint();
                     File file = files.get(i);
                     final int index = i;
                     final long offset = bytesBefore;
-                    AppExecutors.runOnUiIfAlive(activity, () -> progress.setText(
-                            activity.getString(R.string.quick_transfer_sending,
-                                    index + 1, files.size())));
+                    progress.setText(activity.getString(R.string.quick_transfer_sending,
+                            index + 1, files.size()));
                     client.upload(host, port, pin, file,
-                            (done, total) -> progress.setBytes(offset + done, overall));
+                            (done, total) -> progress.setBytes(offset + done, overall),
+                            progress.control());
                     bytesBefore += Math.max(0, file.length());
                     sent++;
+                    progress.setItems(sent, files.size());
                 }
+            } catch (TransferCancelledException ignored) {
+                cancelled = true;
             } catch (Exception e) {
                 failure = e.getMessage() == null ? e.toString() : e.getMessage();
+            } finally {
+                progress.onFinished();
+                progress.dismiss();
             }
-            final int completed = sent;
+            final boolean wasCancelled = cancelled;
             final String error = failure;
             AppExecutors.runOnUiIfAlive(activity, () -> {
-                progress.dismiss();
-                if (error != null) {
-                    Extensions.showMessage(activity,
+                if (wasCancelled) {
+                    feedback(activity, activity.getString(R.string.op_cancelled));
+                } else if (error != null) {
+                    feedback(activity,
                             activity.getString(R.string.quick_transfer_send_failed, error));
                 } else {
-                    Extensions.showMessage(activity, activity.getString(
+                    feedback(activity, activity.getString(
                             R.string.quick_transfer_sent, peerName));
                 }
             });
         });
+        progress.bindFuture(future);
     }
 
     private int dp(int value) {

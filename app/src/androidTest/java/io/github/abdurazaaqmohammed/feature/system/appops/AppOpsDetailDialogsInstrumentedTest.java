@@ -8,6 +8,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.View;
@@ -36,6 +37,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import androidx.core.widget.NestedScrollView;
+
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.textfield.TextInputEditText;
+
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
@@ -46,7 +52,12 @@ import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
  * single-choice pickers on `BaseDialog` with shared chrome; feedback routes
  * through `MpFeedback`. Destructive positive actions are never confirmed —
  * only construction, chrome and cancel contracts are driven. The kernel/op
- * pickers are reached reflectively with fabricated entries.
+ * pickers are reached reflectively with fabricated entries. Secondary
+ * labels (info titles, default mode badge) resolve the
+ * `colorOnSurfaceVariant` token; semantic mode colors stay literal.
+ * The search query and page scroll survive plain recreation (the
+ * recreated instance's own async reload settles first, then the
+ * fabricated rows are rebound as its populate completion would).
  */
 @SdkSuppress(minSdkVersion = 29)
 public class AppOpsDetailDialogsInstrumentedTest {
@@ -104,6 +115,102 @@ public class AppOpsDetailDialogsInstrumentedTest {
             });
         }
         if (fontFile != null) fontFile.delete();
+    }
+
+    @Test public void searchAndScrollRestoredAcrossRecreation() throws Exception {
+        rebindFabricatedData();
+        pollUntil(() -> {
+            NestedScrollView scroll = fieldValue("scrollView");
+            return scroll.getHeight() > 0 && scroll.getChildCount() > 0
+                    && scroll.getChildAt(0).getHeight() > scroll.getHeight();
+        }, "Fabricated rows taller than viewport");
+        instrumentation.runOnMainSync(() -> ((TextInputEditText)
+                host.findViewById(R.id.detail_search_edit)).setText("probemarker"));
+        pollUntil(() -> visibleSystemRows() == 40, "Marker filter applied (40 of 45)");
+        instrumentation.runOnMainSync(() -> {
+            NestedScrollView scroll = fieldValue("scrollView");
+            scroll.scrollBy(0, scroll.getHeight() / 2);
+        });
+        int[] before = {-1};
+        pollUntil(() -> {
+            NestedScrollView scroll = fieldValue("scrollView");
+            before[0] = scroll.getScrollY();
+            return before[0] > 0;
+        }, "Detail page scrolled");
+        final int expectedScrollY = before[0];
+
+        android.app.Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
+                AppOpsDetailActivity.class.getName(), null, false);
+        try {
+            instrumentation.runOnMainSync(host::recreate);
+            AppOpsDetailActivity restored = (AppOpsDetailActivity)
+                    instrumentation.waitForMonitorWithTimeout(monitor, 15_000);
+            assertNotNull("AppOps detail recreated", restored);
+            host = restored;
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+        instrumentation.waitForIdleSync();
+        pollUntil(() -> fieldValue("data") != null, "Recreated instance reload settled");
+
+        rebindFabricatedData();
+        int[] diag = {-1, -1};
+        boolean[] restoredOk = {false};
+        long deadline = SystemClock.uptimeMillis() + 15_000;
+        while (SystemClock.uptimeMillis() < deadline && !restoredOk[0]) {
+            instrumentation.runOnMainSync(() -> {
+                NestedScrollView scroll = fieldValue("scrollView");
+                diag[0] = scroll.getScrollY();
+                diag[1] = visibleSystemRows();
+                CharSequence query = ((TextInputEditText)
+                        host.findViewById(R.id.detail_search_edit)).getText();
+                restoredOk[0] = Math.abs(diag[0] - expectedScrollY) <= 2
+                        && diag[1] == 40
+                        && query != null && "probemarker".contentEquals(query);
+            });
+            if (!restoredOk[0]) Thread.sleep(200);
+        }
+        assertTrue("Search and scroll restored after recreation (scrollY=" + diag[0]
+                + " expected=" + expectedScrollY + " visibleRows=" + diag[1] + ")",
+                restoredOk[0]);
+    }
+
+    private void rebindFabricatedData() throws Exception {
+        AppOpsDetailData fabricated = new AppOpsDetailData();
+        fabricated.packageName = context.getPackageName();
+        fabricated.label = "ProbeApp";
+        for (int i = 0; i < 40; i++) {
+            fabricated.systemPermissions.add(new AppOpsDetailData.PermissionEntry(
+                    "probe_perm_" + i, "probemarker Perm " + i, false, false,
+                    "android:probe_op_" + i, "default", ""));
+        }
+        for (int i = 0; i < 5; i++) {
+            fabricated.systemPermissions.add(new AppOpsDetailData.PermissionEntry(
+                    "other_perm_" + i, "Other Perm " + i, false, false,
+                    "android:other_op_" + i, "default", ""));
+        }
+        instrumentation.runOnMainSync(() -> {
+            try {
+                Field data = AppOpsDetailActivity.class.getDeclaredField("data");
+                data.setAccessible(true);
+                data.set(host, fabricated);
+                Method bindData = AppOpsDetailActivity.class.getDeclaredMethod("bindData");
+                bindData.setAccessible(true);
+                bindData.invoke(host);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        instrumentation.waitForIdleSync();
+    }
+
+    private int visibleSystemRows() {
+        android.widget.LinearLayout container = fieldValue("containerSystemPerms");
+        int visible = 0;
+        for (int i = 0; i < container.getChildCount(); i++) {
+            if (container.getChildAt(i).getVisibility() == View.VISIBLE) visible++;
+        }
+        return visible;
     }
 
     @Test public void standbyBucketPickerChrome() throws Exception {
@@ -210,6 +317,52 @@ public class AppOpsDetailDialogsInstrumentedTest {
             return ok != null && cancel != null && ok.isLaidOut() && cancel.isLaidOut()
                     && ok.getHeight() >= dp48() && cancel.getHeight() >= dp48();
         }, role + " buttons at least 48dp");
+    }
+
+    @Test public void permissionRowTitleUsesOnSurfaceToken() throws Exception {
+        AppOpsDetailData.PermissionEntry perm = new AppOpsDetailData.PermissionEntry(
+                "probe_perm", "ProbePerm", false, false, "android:probe_op", "allow", "");
+        Method create = AppOpsDetailActivity.class.getDeclaredMethod("createPermissionRow",
+                AppOpsDetailData.PermissionEntry.class, boolean.class);
+        create.setAccessible(true);
+        View[] rowHolder = {null};
+        instrumentation.runOnMainSync(() -> {
+            try {
+                rowHolder[0] = (View) create.invoke(host, perm, false);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        TextView title = findTextExact(rowHolder[0], "ProbePerm");
+        assertNotNull("Permission row title present", title);
+        instrumentation.runOnMainSync(() -> assertEquals(
+                "Permission title uses colorOnSurface token",
+                MaterialColors.getColor(host,
+                        com.google.android.material.R.attr.colorOnSurface, Color.BLACK),
+                title.getCurrentTextColor()));
+    }
+
+    @Test public void secondaryLabelsResolveVariantToken() throws Exception {
+        invokeHost("addInfoRow", new Class<?>[]{String.class, String.class},
+                "Probe title", "Probe value");
+        View containerInfo = fieldValue("containerInfo");
+        assertNotNull("Info container present", containerInfo);
+        TextView title = findTextExact(containerInfo, "Probe title");
+        assertNotNull("Probe info row added", title);
+        int expected = MaterialColors.getColor(host,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
+        instrumentation.runOnMainSync(() -> assertEquals(
+                "Info title uses colorOnSurfaceVariant token",
+                expected, title.getCurrentTextColor()));
+
+        Method getModeColor = AppOpsDetailActivity.class.getDeclaredMethod(
+                "getModeColor", String.class);
+        getModeColor.setAccessible(true);
+        assertEquals("Default mode badge uses secondary token",
+                expected, ((Integer) getModeColor.invoke(host, "default")).intValue());
+        assertEquals("Allow mode keeps its semantic green",
+                Color.parseColor("#4CAF50"),
+                ((Integer) getModeColor.invoke(host, "allow")).intValue());
     }
 
     private void invokeHost(String name, Class<?>[] types, Object... args) throws Exception {

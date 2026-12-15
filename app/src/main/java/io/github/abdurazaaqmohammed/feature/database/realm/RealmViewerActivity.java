@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -59,12 +60,14 @@ import io.github.abdurazaaqmohammed.feature.database.realm.RealmEditor.Page;
 import io.github.abdurazaaqmohammed.feature.sqlite.SqliteSave;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.realm.DynamicRealmObject;
 import io.realm.RealmFieldType;
 
@@ -126,7 +129,7 @@ public class RealmViewerActivity extends BaseActivity {
         originalPath = getIntent().getStringExtra(EXTRA_ORIGINAL_PATH);
         if (TextUtils.isEmpty(originalPath)) originalPath = dbPath;
         if (TextUtils.isEmpty(dbPath)) {
-            Extensions.showMessage(this, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             finish();
             return;
         }
@@ -1028,7 +1031,7 @@ public class RealmViewerActivity extends BaseActivity {
 
     private void saveDatabase(boolean finishAfter) {
         if (editor == null) {
-            Extensions.showMessage(this, getString(R.string.sqlite_save_failed,
+            feedback(getString(R.string.sqlite_save_failed,
                     getString(R.string.database_realm_title)));
             return;
         }
@@ -1038,39 +1041,39 @@ public class RealmViewerActivity extends BaseActivity {
         }
         setBusy(true);
         final boolean backup = UiPrefs.genBackup(this);
-        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
-        ProgressBar dialogProgress = new ProgressBar(builder.getContext());
-        int pad = dp(24);
-        dialogProgress.setPadding(pad, pad, pad, pad);
-        AlertDialog saving = builder
-                .setTitle(R.string.database_saving)
-                .setView(dialogProgress)
-                .setCancelable(false)
-                .create();
+        ProgressManager saving = new ProgressManager(this, true)
+                .setOperation(R.string.database_saving)
+                .setText(getString(R.string.database_saving))
+                .setCancellable(true)
+                .setHideable(false);
         saving.show();
-        DialogUtil.keepButtonsHorizontal(saving);
-        applyDialogChrome(saving);
         RealmEditor active = editor;
-        dbExecutor.execute(() -> {
+        Future<?> future = dbExecutor.submit(() -> {
             String failure = null;
             DatabaseFiles.SaveResult result = null;
+            boolean cancelled = false;
             try {
+                saving.control().checkpoint();
                 active.close();
                 editor = null;
                 result = DatabaseFiles.saveFile(this, workingFile, originalPath, backup,
                         originalFingerprint);
             } catch (Exception e) {
-                failure = messageOf(e);
+                if (TransferCancelledException.isCancellation(e) || saving.isCancelling()) {
+                    cancelled = true;
+                } else {
+                    failure = messageOf(e);
+                }
             } finally {
                 try {
                     RealmEditor reopened = new RealmEditor(workingFile);
                     reopened.open();
                     editor = reopened;
                 } catch (Exception e) {
-                    if (failure == null) failure = messageOf(e);
+                    if (!cancelled && failure == null) failure = messageOf(e);
                 }
             }
-            if (failure == null) {
+            if (!cancelled && failure == null) {
                 try {
                     originalFingerprint = DatabaseFingerprint
                             .capture(new File(originalPath)).encode();
@@ -1078,11 +1081,17 @@ public class RealmViewerActivity extends BaseActivity {
                     originalFingerprint = null;
                 }
             }
+            final boolean wasCancelled = cancelled;
             final String error = failure;
             final DatabaseFiles.SaveResult saved = result;
+            saving.onFinished();
+            saving.dismiss();
             AppExecutors.runOnUiIfAlive(this, () -> {
-                saving.dismiss();
                 setBusy(false);
+                if (wasCancelled) {
+                    MpFeedback.show(this, getString(R.string.cancelled), null);
+                    return;
+                }
                 if (error == null && saved != null) {
                     dirty = false;
                     updateSaveState();
@@ -1107,6 +1116,7 @@ public class RealmViewerActivity extends BaseActivity {
                 }
             });
         });
+        saving.bindFuture(future);
     }
 
     private void attemptFinish() {
@@ -1207,6 +1217,15 @@ public class RealmViewerActivity extends BaseActivity {
     private static String safe(String name) {
         String out = name.replaceAll("[^a-zA-Z0-9._-]", "_");
         return out.isEmpty() ? "database" : out;
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
     }
 
     private int color(int attr, int fallback) {

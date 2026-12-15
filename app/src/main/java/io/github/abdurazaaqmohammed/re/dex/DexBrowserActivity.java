@@ -17,8 +17,7 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
@@ -31,12 +30,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
@@ -176,14 +179,15 @@ public class DexBrowserActivity extends BaseActivity {
             AppExecutors.runOnUiIfAlive(this, () -> {
                 progress.setVisibility(View.GONE);
                 if (detail == null) {
-                    new MaterialAlertDialogBuilder(this)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                             .setTitle(info.type)
                             .setMessage(R.string.dex_browser_detail_error)
-                            .setPositiveButton(R.string.close, null)
-                            .show();
+                            .setPositiveButton(R.string.close, null)));
                     return;
                 }
-                TextView body = new TextView(this);
+                MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+                android.content.Context dialogContext = builder.getContext();
+                TextView body = new TextView(dialogContext);
                 body.setTextSize(13f);
                 body.setTextIsSelectable(true);
                 body.setPadding(dp(18), dp(8), dp(18), dp(8));
@@ -203,9 +207,9 @@ public class DexBrowserActivity extends BaseActivity {
                 for (int i = 0; i < fieldLimit; i++) sb.append("  ").append(detail.fields.get(i)).append('\n');
                 if (detail.fields.size() > fieldLimit) sb.append("  …\n");
                 body.setText(sb.toString());
-                ScrollView scroll = new ScrollView(this);
+                ScrollView scroll = new ScrollView(dialogContext);
                 scroll.addView(body);
-                AlertDialog detailDialog = new MaterialAlertDialogBuilder(this)
+                AlertDialog detailDialog = builder
                         .setTitle(info.type)
                         .setView(scroll)
                         .setPositiveButton(R.string.decompile_to_java_jadx, (d, w) -> decompileClassToJava(info.type, detail.dex))
@@ -214,51 +218,41 @@ public class DexBrowserActivity extends BaseActivity {
                         .create();
                 detailDialog.show();
                 DialogUtil.keepButtonsHorizontal(detailDialog);
+                applyDialogChrome(detailDialog);
             });
         });
     }
 
     private void decompileClassToJava(String classType, String dexEntryName) {
         if (source == null || classType == null || classType.isEmpty()) return;
-        AtomicBoolean cancelled = new AtomicBoolean(false);
-        ProgressBar loadingBar = new ProgressBar(this);
-        loadingBar.setIndeterminate(true);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(24), dp(20), dp(24), dp(8));
-        box.addView(loadingBar);
+        final ProgressManager pm = new ProgressManager(this, true)
+                .setOperation(R.string.decompiling)
+                .setText(DexBrowserDecompiler.descriptorToDotName(classType))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
 
-        AlertDialog progressDialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.decompiling)
-                .setMessage(DexBrowserDecompiler.descriptorToDotName(classType))
-                .setView(box)
-                .setCancelable(true)
-                .setNegativeButton(android.R.string.cancel, (d, w) -> cancelled.set(true))
-                .create();
-        progressDialog.setOnCancelListener(d -> cancelled.set(true));
-        progressDialog.show();
-
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> task = AppExecutors.io().submit(() -> {
             try {
                 String javaCode = DexBrowserDecompiler.decompileDexEntryClass(source, dexEntryName, classType);
-                if (cancelled.get()) return;
-                AppExecutors.runOnUiIfAlive(this, () -> {
-                    if (progressDialog.isShowing()) progressDialog.dismiss();
-                    showDecompiledJavaDialog(classType, javaCode);
-                });
+                if (pm.isCancelling()) return;
+                AppExecutors.runOnUiIfAlive(this, () -> showDecompiledJavaDialog(classType, javaCode));
             } catch (Exception | LinkageError e) {
-                if (cancelled.get()) return;
-                AppExecutors.runOnUiIfAlive(this, () -> {
-                    if (progressDialog.isShowing()) progressDialog.dismiss();
-                    new ErrorUtil(this).showError(e);
-                });
+                if (pm.isCancelling() || TransferCancelledException.isCancellation(e)) return;
+                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(task);
     }
 
     private void showDecompiledJavaDialog(String classType, String javaCode) {
         String dotName = DexBrowserDecompiler.descriptorToDotName(classType);
-        TextView codeView = new TextView(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        TextView codeView = new TextView(dialogContext);
         codeView.setTypeface(Typeface.MONOSPACE);
         codeView.setTextSize(12f);
         codeView.setTextIsSelectable(true);
@@ -267,14 +261,14 @@ public class DexBrowserActivity extends BaseActivity {
                 javaCode, DexBrowserDecompiler.MAX_PREVIEW_CHARS);
         codeView.setText(previewCode);
 
-        HorizontalScrollView hScroll = new HorizontalScrollView(this);
+        HorizontalScrollView hScroll = new HorizontalScrollView(dialogContext);
         hScroll.setFillViewport(true);
         hScroll.addView(codeView);
 
-        ScrollView vScroll = new ScrollView(this);
+        ScrollView vScroll = new ScrollView(dialogContext);
         vScroll.addView(hScroll);
 
-        AlertDialog viewerDialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog viewerDialog = builder
                 .setTitle(dotName)
                 .setView(vScroll)
                 .setPositiveButton(R.string.close, null)
@@ -283,6 +277,28 @@ public class DexBrowserActivity extends BaseActivity {
                 .create();
         viewerDialog.show();
         DialogUtil.keepButtonsHorizontal(viewerDialog);
+        applyDialogChrome(viewerDialog);
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    // This programmatic layout has no bottom bar, so feedback is unanchored.
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, null);
+    }
+
+    private void feedback(@StringRes int messageRes) {
+        feedback(getString(messageRes));
     }
 
     private void saveJavaToFile(String classType, String javaCode) {
@@ -299,7 +315,7 @@ public class DexBrowserActivity extends BaseActivity {
             try (FileOutputStream fos = new FileOutputStream(outFile)) {
                 fos.write(javaCode.getBytes(StandardCharsets.UTF_8));
                 AppExecutors.runOnUiIfAlive(this, () ->
-                        Toast.makeText(this, getString(R.string.java_saved_to, outFile.getAbsolutePath()), Toast.LENGTH_LONG).show());
+                        feedback(getString(R.string.java_saved_to, outFile.getAbsolutePath())));
             } catch (Exception e) {
                 AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
             }
@@ -310,7 +326,7 @@ public class DexBrowserActivity extends BaseActivity {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("DEX", text));
-            Toast.makeText(this, R.string.dex_browser_copied, Toast.LENGTH_SHORT).show();
+            feedback(R.string.dex_browser_copied);
         }
     }
 }

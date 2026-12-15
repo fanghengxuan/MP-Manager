@@ -175,7 +175,6 @@
 <string name="save_in_background">バックグラウンドでコンパイル（保存は高速ですが、バッテリーを多く消費します）</string>
 <string name="navigation_drawer_open">ナビゲーションドロワーを開く</string>
 <string name="navigation_drawer_close">ナビゲーションドロワーを閉じる</string>
-<string name="press_again_msg">もう一度戻るを押すとキャンセルします</string>
 <string name="press_back_again_to_exit">もう一度戻るを押すと終了します</string>
 <string name="error">エラー</string>
 <string name="error_x">エラー: %1$s</string>
@@ -818,7 +817,6 @@
 <string name="descending">降順</string>
 <string name="select_none">すべて選択解除</string>
 <string name="new_key">新しいキー</string>
-<string name="access_mode">アクセスモード</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizukuが実行されていません</string>
 <string name="shizuku_running_no_perm">Shizukuは実行中、権限がありません</string>
@@ -1039,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">サイドバーにプラグインを表示</string>
 
 <string name="plugin_create_shortcut">ショートカットを作成</string>
-<string name="plugin_expand">展開</string>
 <string name="plugin_shortcut_done">ショートカットのリクエストを送信しました</string>
 <string name="plugin_shortcut_unsupported">ランチャーがショートカットを許可していません</string>
 <string name="plugin_shortcut_old_android">ショートカットにはAndroid 8以降が必要です</string>
@@ -1104,25 +1101,13 @@
 <string name="translation_dict_dir_failed">辞書フォルダーを作成できませんでした</string>
 <string name="accent_follow_material">マテリアルカラーに従う</string>
 <string name="accent_custom_value">カスタム（%1$s）</string>
-<string name="tools_hub_refresh_packs">パックを更新</string>
-<string name="tools_hub_refreshing">パックカタログを更新しています…</string>
-<string name="tools_hub_updated">カタログを更新しました</string>
-<string name="tools_hub_refresh_failed">更新できませんでした。キャッシュ済みのカタログを使用します</string>
 <string name="tools_hub_status">状態:</string>
 <string name="tools_hub_trusted">信頼済み</string>
 <string name="tools_hub_not_trusted">未信頼</string>
 <string name="tools_hub_app_info">アプリ情報</string>
 <string name="tools_hub_disable">無効にする</string>
 <string name="tools_hub_trust">信頼する</string>
-<string name="tools_hub_tool_packs">ツールパック</string>
-<string name="tools_hub_remove_msg">このパックと%1$d個のツールを削除しますか？</string>
 <string name="tools_hub_remove">削除</string>
-<string name="tools_hub_update">更新</string>
-<string name="tools_hub_open">開く</string>
-<string name="tools_hub_get">入手</string>
-<string name="tools_hub_pick_apk">%1$s.apkを選択</string>
-<string name="tools_hub_not_apk">APKファイルではありません</string>
-<string name="tools_hub_installed_toast">%1$sをインストールしました</string>
 <string name="tools_hub_certificate">証明書（SHA-256）:</string>
 <string name="tools_hub_cert_unavailable">（利用不可）</string>
 <string name="tool_default_title">ツール</string>
@@ -1630,14 +1615,12 @@
 <string name="last_updated_date">最終更新日</string>
 <string name="first_install_date">初回インストール日</string>
 <string name="sign_apk">APKに署名</string>
-<string name="decompile_reandroid_apkeditor">逆コンパイル（REAndroid APKEditor）</string>
 <string name="optimize_apk">APKを最適化</string>
 <string name="refactor_obfuscated_resource_names">難読化されたリソース名をリファクタリング</string>
 <string name="protect_reandroid_apkeditor">保護（REAndroid APKEditor）</string>
 <string name="clone_apk">APKをクローン</string>
 <string name="add_toast_dialog">Toast/ダイアログを追加</string>
 <string name="remove_all_toasts">すべてのToastを削除</string>
-<string name="remove_signature">署名を削除</string>
 <string name="signature_health">署名の状態</string>
 <string name="manifest_toggles">Manifestトグル</string>
 <string name="open_url">URLを開く</string>

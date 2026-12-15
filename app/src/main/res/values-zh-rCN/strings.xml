@@ -47,7 +47,6 @@
     <string name="edit">编辑</string>
     <string name="reading_mode_paged">逐页</string>
     <string name="reading_mode_comic">连续滚动</string>
-    <string name="reading_mode_switched_comic">连续滚动</string>
     <string name="reading_mode_switched_paged">逐页</string>
     <string name="svg_export_title">导出 SVG</string>
     <string name="svg_export_png_512">PNG · 512 px</string>
@@ -154,6 +153,8 @@
     <string name="delete">删除</string>
     <string name="exit">退出</string>
     <string name="compile">编译</string>
+    <string name="compile_resources">编译资源</string>
+    <string name="compile_smali">编译 smali</string>
     <string name="preferences">偏好设置</string>
     <string name="compilation_options">编译选项</string>
     <string name="dex_version">Dex 版本</string>
@@ -165,7 +166,6 @@
     <string name="remove_debug_info_local">移除调试信息 .xxx local</string>
     <string name="navigation_drawer_open">打开导航抽屉</string>
     <string name="navigation_drawer_close">关闭导航抽屉</string>
-    <string name="press_again_msg">再按一次返回以取消</string>
     <string name="press_back_again_to_exit">再按一次返回以退出</string>
     <string name="error">错误</string>
     <string name="error_x">错误：%1$s</string>
@@ -318,6 +318,7 @@
     <string name="quick_edit">快速编辑</string>
     <string name="compare_apks">比较 APK</string>
     <string name="batch_sign">批量签名 APK</string>
+    <string name="sign_file">签名文件</string>
     <string name="batch_optimize">优化 APK</string>
     <string name="batch_install">安装 APK</string>
     <string name="unknown_sdk">\?</string>
@@ -347,6 +348,10 @@
     <string name="rename_failed">重命名失败：%1$s</string>
     <string name="renamed_successfully">重命名成功</string>
     <string name="deleted_successfully">删除成功</string>
+    <string name="setedit_added_to_favorites">已添加到收藏 ❤️</string>
+    <string name="setedit_removed_from_favorites">已从收藏中移除</string>
+    <string name="setedit_system_props_cannot_delete">无法删除系统属性</string>
+    <string name="editor_selection_too_large">选区过大，无法发送到插件</string>
     <string name="delete_failed">删除失败：%1$s</string>
     <string name="uploading">正在上传 %1$s</string>
     <string name="renaming">正在重命名…</string>
@@ -396,6 +401,9 @@
     <string name="create_new_file">创建新文件</string>
     <string name="build_options">构建选项</string>
     <string name="build_extract_default">默认</string>
+    <string name="build_res_engine">资源编译器</string>
+    <string name="build_res_engine_reandroid">REAndroid</string>
+    <string name="build_res_engine_aapt2">AAPT2</string>
     <string name="build_extract_none">无</string>
     <string name="build_false">否</string>
     <string name="build_true">是</string>
@@ -469,6 +477,11 @@
     <string name="replacement_errors">替换错误</string>
     <string name="fix_first">先修复</string>
     <string name="search_exceed">搜索结果数量超过限制，搜索已停止</string>
+    <string name="dex_search_value_format_error">值格式错误</string>
+    <string name="dex_search_pattern_slow">此模式在大文件上可能需要很长时间</string>
+    <string name="dex_search_find_empty">查找文本不能为空</string>
+    <string name="command_helper_name_empty">名称不能为空</string>
+    <string name="command_helper_template_empty">命令模板不能为空</string>
     
     <!-- ApkToolsHandler strings -->
     <string name="select_activity">选择 Activity</string>
@@ -739,7 +752,6 @@ Layout Inspector
     <string name="descending">降序</string>
     <string name="select_none">全不选</string>
     <string name="new_key">新密钥</string>
-    <string name="access_mode">访问模式</string>
     <string name="shizuku_mode">Shizuku</string>
     <string name="shizuku_not_running">Shizuku 未运行</string>
     <string name="shizuku_running_no_perm">Shizuku 正在运行，缺少权限</string>
@@ -1340,14 +1352,15 @@ Layout Inspector
     <string name="last_updated_date">最后更新日期</string>
     <string name="first_install_date">首次安装日期</string>
     <string name="sign_apk">签名 APK</string>
-    <string name="decompile_reandroid_apkeditor">反编译 (REAndroid APKEditor)</string>
+    <string name="decompile_aapt2_resources">反编译资源 (AAPT2)</string>
+    <string name="aapt2_decompile_done">AAPT2 资源已反编译到 %1$s（%2$d 个 XML 文件）</string>
+    <string name="aapt2_decompile_no_resources">此 APK 中没有可反编译的资源</string>
     <string name="optimize_apk">优化 APK</string>
     <string name="refactor_obfuscated_resource_names">重构混淆的资源名称</string>
     <string name="protect_reandroid_apkeditor">保护 (REAndroid APKEditor)</string>
     <string name="clone_apk">克隆 APK</string>
     <string name="add_toast_dialog">添加 Toast / Dialog</string>
     <string name="remove_all_toasts">移除所有 Toast</string>
-    <string name="remove_signature">移除签名</string>
     <string name="signature_health">签名健康</string>
     <string name="manifest_toggles">Manifest 开关</string>
     <string name="open_url">打开 URL</string>
@@ -1405,6 +1418,7 @@ Layout Inspector
     <string name="failed_to_renamex">重命名 %1$s 失败</string>
     <string name="checksums_for_multiple_zip_entries_not_supported">不支持多个 zip 条目的校验和</string>
     <string name="no_images_selected">未选择图像</string>
+    <string name="batch_cannot_read_images">无法读取图像</string>
     <string name="no_jpeg_files_selected">未选择 JPEG 文件</string>
     <string name="command_helper_not_supported_for_zip_entries">命令助手不支持 zip 条目</string>
     <string name="bad_regex">无效正则表达式</string>
@@ -1514,7 +1528,6 @@ Layout Inspector
     <string name="sidebar_tool_added">已添加到侧边栏</string>
     <string name="sidebar_tool_removed">已从侧边栏移除</string>
     <string name="plugin_create_shortcut">创建快捷方式</string>
-    <string name="plugin_expand">展开</string>
     <string name="plugin_info">插件信息</string>
     <string name="plugin_infos">插件是作为 Android 应用开发的。安装一个，它就会显示在此列表中。首次使用时，系统会提示您将它的证书指纹与开发者公布的指纹进行核对。如果指纹发生变化，您会收到警告。\n\n插件可以向侧边栏、设置、文件菜单、文本编辑器或 APK 对话框添加条目。每个插件都在自己的应用进程中以自己的权限运行，因此除非您明确授予存储访问权限，否则插件无法读取您的文件。\n\n要制作插件，请复制 samples/plugin-sample 模块，在清单中声明您使用的钩子，并遵循 PluginContracts 中的契约字符串。然后构建 APK，将其托管在任何位置，并与用户分享指纹。</string>
     
@@ -1558,25 +1571,13 @@ Layout Inspector
     <string name="tools_hub_cert_unavailable">（不可用）</string>
     <string name="tools_hub_certificate">证书 (SHA-256)：</string>
     <string name="tools_hub_disable">停用</string>
-    <string name="tools_hub_get">获取</string>
-    <string name="tools_hub_installed_toast">已安装 %1$s</string>
     <string name="tools_hub_loading">正在加载</string>
-    <string name="tools_hub_not_apk">不是 APK 文件</string>
     <string name="tools_hub_not_trusted">不受信任</string>
-    <string name="tools_hub_open">打开</string>
-    <string name="tools_hub_pick_apk">选择 %1$s.apk</string>
-    <string name="tools_hub_refresh_failed">无法刷新，保留缓存的目录</string>
-    <string name="tools_hub_refresh_packs">刷新包</string>
-    <string name="tools_hub_refreshing">正在刷新包目录…</string>
     <string name="tools_hub_remove">移除</string>
-    <string name="tools_hub_remove_msg">移除此包及其 %1$d 个工具？</string>
     <string name="tools_hub_status">状态：</string>
     <string name="tools_hub_theme">主题</string>
-    <string name="tools_hub_tool_packs">工具包</string>
     <string name="tools_hub_trust">信任</string>
     <string name="tools_hub_trusted">已信任</string>
-    <string name="tools_hub_update">更新</string>
-    <string name="tools_hub_updated">目录已更新</string>
     <string name="tools_section">工具</string>
     <string name="two_column_file_menu">双列文件菜单</string>
     <string name="unlock">解锁</string>
@@ -1887,6 +1888,7 @@ Layout Inspector
     <string name="apk_compare_installed_signer">已安装副本由 %1$s 签名</string>
     <string name="apk_compare_title">安装 %1$s？</string>
     <string name="apk_compare_signature_warning">警告：此 APK 的签名密钥与已安装的同名包应用不同。它不是该应用的更新。除非先卸载现有副本，否则 Android 将拒绝覆盖安装 (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — 因此操作前请确保您信任此文件。</string>
+    <string name="apk_compare_downgrade_warning">警告：此 APK 是已安装同名包应用的旧版本。除非先卸载较新的版本，或使用 Core Patch 等降级绕过方法，否则 Android 将拒绝覆盖安装 (INSTALL_FAILED_VERSION_DOWNGRADE)。</string>
     <string name="install_core_patch">如何安装签名不同的 APK (Core Patch)</string>
     <string name="install_security_scan">安全扫描：此 APK 在安装前已被标记</string>
     <string name="install_security_scan_high_title">高风险 — 安装前请仔细检查</string>
@@ -2133,6 +2135,7 @@ Layout Inspector
     <string name="logcat_save">保存</string>
     <string name="logcat_saved_to">已保存到 %s</string>
     <string name="logcat_save_failed">失败：%s</string>
+    <string name="shell_log_save_failed">保存失败：%1$s</string>
     <string name="logcat_empty">没有日志行</string>
     <string name="logcat_copy">复制</string>
     <string name="logcat_copied">已复制</string>
@@ -2661,6 +2664,9 @@ Layout Inspector
     <string name="payload_extract_partition">提取分区（.img）</string>
     <string name="payload_extract_success">分区已提取：%1$s</string>
     <string name="payload_extracting">正在提取 %1$s…</string>
+    <string name="payload_parse_failed">解析载荷失败：%1$s</string>
+    <string name="payload_extract_failed">提取失败：%1$s</string>
+    <string name="payload_extract_error">提取出错：%1$s</string>
     <string name="payload_open_boot_inspector">提取并在 Boot Inspector 中打开</string>
     <string name="payload_partitions_count">找到 %1$d 个分区（%2$s 未压缩）</string>
     <string name="payload_search_hint">搜索分区（boot、vendor、system…）…</string>
@@ -3054,6 +3060,7 @@ Layout Inspector
     <string name="dex_editor">DEX 编辑器</string>
     <string name="arm64_disassembler">ARM64 反汇编器</string>
     <string name="boot_image_inspector">Boot 镜像查看器</string>
+    <string name="boot_repacked_successfully">Boot 镜像重新打包并更新成功！</string>
     <string name="customize_open_with">打开方式排序</string>
     <string name="customize_open_with_hint">长按拖动条目；点击眼睛图标可隐藏或显示</string>
     <string name="ftp_security_sftp">SFTP (SSH)</string>
@@ -3517,15 +3524,6 @@ Layout Inspector
     <string name="perm_desc_hardware">声明或访问设备硬件能力。</string>
     <string name="perm_desc_declared_by_apk">此 APK 内部声明的权限，用于保护自身的组件。</string>
     <string name="perm_desc_custom_fallback">由应用、SDK 或设备厂商定义的自定义权限。</string>
-    <string name="settings_section_general_appearance">常规 &amp; 外观</string>
-    <string name="settings_section_interface_bars">界面 &amp; 状态栏</string>
-    <string name="settings_section_files_folders">文件 &amp; 文件夹</string>
-    <string name="settings_section_behavior_haptics">行为 &amp; 触感</string>
-    <string name="settings_section_apk_signing">APK &amp; 签名</string>
-    <string name="settings_section_root">Root &amp; 提升权限</string>
-    <string name="settings_section_backup_about">备份、存储 &amp; 关于</string>
-    <string name="settings_card_file_menu_sidebar">文件菜单 &amp; 侧边栏</string>
-    <string name="settings_card_apk_install">APK &amp; 安装</string>
     <string name="search_settings">搜索设置…</string>
     <string name="settings_no_results">未找到匹配的设置</string>
     <string name="settings_layout">设置布局</string>
@@ -3793,4 +3791,17 @@ Layout Inspector
     <string name="privacy_unsigned_kept_at">未签名的输出保存在：%1$s</string>
     <string name="privacy_sanitize_cancelled_kept">清理已取消。未签名的输出保存在：%1$s</string>
     <string name="privacy_sanitize_cancelled">清理已取消。</string>
+    <string name="dex_settings_input_key">输入密钥</string>
+    <string name="dex_settings_no_browser">未找到浏览器</string>
+    <string name="dex_settings_set_api_key_first">请先设置 API 密钥</string>
+    <string name="dex_settings_fetching_models">正在获取模型</string>
+    <string name="dex_settings_no_models_found">未找到 Gemini 模型</string>
+    <string name="dex_settings_models_loaded">已加载 %1$d 个模型</string>
+    <string name="setedit_key_empty">密钥不能为空</string>
+    <string name="editor_no_browser_available">无可用浏览器</string>
+    <string name="dialog_enter_output_path_manually">请手动输入输出目录路径</string>
+    <string name="decompile_oom_tip">提示：将 DEX 引擎切换为“jf”（baksmali），或在反编译选项中启用“保留 DEX”。</string>
+    <string name="signing_key_file_missing">签名密钥文件不存在：%1$s。请在签名设置中更新路径。</string>
+    <string name="privacy_auditing">正在审计 APK 隐私…</string>
+    <string name="flutter_extracting_strings">正在提取字符串…</string>
 </resources>

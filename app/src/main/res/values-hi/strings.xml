@@ -175,7 +175,6 @@
 <string name="save_in_background">बैकग्राउंड में कंपाइल करें (सेव तेज़, बैटरी अधिक खर्च)</string>
 <string name="navigation_drawer_open">नेविगेशन ड्रॉअर खोलें</string>
 <string name="navigation_drawer_close">नेविगेशन ड्रॉअर बंद करें</string>
-<string name="press_again_msg">रद्द करने के लिए फिर से बैक दबाएँ</string>
 <string name="press_back_again_to_exit">बाहर निकलने के लिए फिर से बैक दबाएँ</string>
 <string name="error">त्रुटि</string>
 <string name="error_x">त्रुटि: %1$s</string>
@@ -818,7 +817,6 @@
 <string name="descending">अवरोही</string>
 <string name="select_none">कुछ न चुनें</string>
 <string name="new_key">नई कुंजी</string>
-<string name="access_mode">एक्सेस मोड</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizuku नहीं चल रहा</string>
 <string name="shizuku_running_no_perm">Shizuku चल रहा है, अनुमति नहीं है</string>
@@ -1039,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">साइडबार में प्लगइन दिखाएँ</string>
 
 <string name="plugin_create_shortcut">शॉर्टकट बनाएँ</string>
-<string name="plugin_expand">विस्तार करें</string>
 <string name="plugin_shortcut_done">शॉर्टकट अनुरोध भेजा गया</string>
 <string name="plugin_shortcut_unsupported">लॉन्चर शॉर्टकट की अनुमति नहीं देता</string>
 <string name="plugin_shortcut_old_android">शॉर्टकट के लिए Android 8 या नया चाहिए</string>
@@ -1110,25 +1107,13 @@
 <string name="translation_dict_dir_failed">शब्दकोश फ़ोल्डर नहीं बन सका</string>
 <string name="accent_follow_material">Material रंग का पालन करें</string>
 <string name="accent_custom_value">कस्टम (%1$s)</string>
-<string name="tools_hub_refresh_packs">पैक रीफ़्रेश करें</string>
-<string name="tools_hub_refreshing">पैक कैटलॉग रीफ़्रेश हो रहा है…</string>
-<string name="tools_hub_updated">कैटलॉग अपडेट किया गया</string>
-<string name="tools_hub_refresh_failed">रीफ़्रेश नहीं हो सका, कैश किया गया कैटलॉग रखा गया</string>
 <string name="tools_hub_status">स्थिति:</string>
 <string name="tools_hub_trusted">विश्वसनीय</string>
 <string name="tools_hub_not_trusted">अविश्वसनीय</string>
 <string name="tools_hub_app_info">ऐप की जानकारी</string>
 <string name="tools_hub_disable">अक्षम करें</string>
 <string name="tools_hub_trust">विश्वास करें</string>
-<string name="tools_hub_tool_packs">टूल पैक</string>
-<string name="tools_hub_remove_msg">इस पैक और उसके %1$d टूल हटाएँ?</string>
 <string name="tools_hub_remove">हटाएँ</string>
-<string name="tools_hub_update">अपडेट करें</string>
-<string name="tools_hub_open">खोलें</string>
-<string name="tools_hub_get">प्राप्त करें</string>
-<string name="tools_hub_pick_apk">%1$s.apk चुनें</string>
-<string name="tools_hub_not_apk">APK फ़ाइल नहीं है</string>
-<string name="tools_hub_installed_toast">%1$s इंस्टॉल हुआ</string>
 <string name="tools_hub_certificate">प्रमाणपत्र (SHA-256):</string>
 <string name="tools_hub_cert_unavailable">(उपलब्ध नहीं)</string>
 <string name="tool_default_title">टूल</string>
@@ -1636,14 +1621,12 @@
 <string name="last_updated_date">आख़िरी अपडेट तारीख</string>
 <string name="first_install_date">पहली इंस्टॉल तारीख</string>
 <string name="sign_apk">APK साइन करें</string>
-<string name="decompile_reandroid_apkeditor">डिकंपाइल (REAndroid APKEditor)</string>
 <string name="optimize_apk">APK ऑप्टिमाइज़ करें</string>
 <string name="refactor_obfuscated_resource_names">अस्पष्ट रिसोर्स नाम पुनर्गठित करें</string>
 <string name="protect_reandroid_apkeditor">सुरक्षा (REAndroid APKEditor)</string>
 <string name="clone_apk">APK क्लोन करें</string>
 <string name="add_toast_dialog">टोस्ट / संवाद जोड़ें</string>
 <string name="remove_all_toasts">सभी टोस्ट हटाएँ</string>
-<string name="remove_signature">हस्ताक्षर हटाएँ</string>
 <string name="signature_health">हस्ताक्षर स्वास्थ्य</string>
 <string name="manifest_toggles">मैनिफेस्ट टॉगल</string>
 <string name="open_url">URL खोलें</string>

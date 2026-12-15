@@ -74,6 +74,14 @@ import java.util.Map;
 public class FridaConsoleActivity extends BaseActivity {
 
     private static final String REMOTE_DIR = "/data/local/tmp/.mpfrida";
+    private static final String KEY_PACKAGE_TEXT = "frida_console_package";
+    private static final String KEY_LAUNCH = "frida_console_launch";
+    private static final String KEY_ETERNAL = "frida_console_eternal";
+    private static final String KEY_CONSOLE_TEXT = "frida_console_text";
+    private static final String KEY_CONSOLE_SCROLL_Y = "frida_console_scroll_y";
+    // Cap the saved scrollback well under the binder transaction limit; the
+    // tail is what matters on restore (the stream keeps appending to it).
+    private static final int MAX_SAVED_CONSOLE_CHARS = 65536;
 
     private MaterialAutoCompleteTextView packageView;
     private TextView moduleSummary;
@@ -86,10 +94,26 @@ public class FridaConsoleActivity extends BaseActivity {
 
     private FridaConfig config;
     private Process process;
+    private String pendingPackageText;
+    private Boolean pendingLaunch;
+    private Boolean pendingEternal;
+    private String pendingConsoleText;
+    private int pendingConsoleScrollY = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingPackageText = savedInstanceState.getString(KEY_PACKAGE_TEXT);
+            if (savedInstanceState.containsKey(KEY_LAUNCH)) {
+                pendingLaunch = savedInstanceState.getBoolean(KEY_LAUNCH);
+            }
+            if (savedInstanceState.containsKey(KEY_ETERNAL)) {
+                pendingEternal = savedInstanceState.getBoolean(KEY_ETERNAL);
+            }
+            pendingConsoleText = savedInstanceState.getString(KEY_CONSOLE_TEXT);
+            pendingConsoleScrollY = savedInstanceState.getInt(KEY_CONSOLE_SCROLL_Y, -1);
+        }
         Boolean cachedRoot = PrivilegeManager.Root.peekRootAvailable(this);
         if (Boolean.FALSE.equals(cachedRoot)) {
             feedback(getString(R.string.frida_root_required));
@@ -111,6 +135,10 @@ public class FridaConsoleActivity extends BaseActivity {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         packageLayout.addView(packageView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (pendingPackageText != null) {
+            packageView.setText(pendingPackageText);
+            pendingPackageText = null;
+        }
         root.addView(packageLayout, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -141,10 +169,18 @@ public class FridaConsoleActivity extends BaseActivity {
         launchSwitch = new MaterialSwitch(this);
         launchSwitch.setText(R.string.frida_console_launch);
         launchSwitch.setChecked(true);
+        if (pendingLaunch != null) {
+            launchSwitch.setChecked(pendingLaunch);
+            pendingLaunch = null;
+        }
         root.addView(launchSwitch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         eternalSwitch = new MaterialSwitch(this);
         eternalSwitch.setText(R.string.frida_console_eternalize);
+        if (pendingEternal != null) {
+            eternalSwitch.setChecked(pendingEternal);
+            pendingEternal = null;
+        }
         root.addView(eternalSwitch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView eternalHint = new TextView(this);
@@ -176,6 +212,26 @@ public class FridaConsoleActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         consoleLp.setMargins(0, pad, 0, 0);
         root.addView(consoleScroll, consoleLp);
+        if (pendingConsoleText != null) {
+            console.setText(pendingConsoleText);
+            pendingConsoleText = null;
+            if (pendingConsoleScrollY > 0) {
+                int restoreY = pendingConsoleScrollY;
+                pendingConsoleScrollY = -1;
+                // The console has no height until the first layout, so the
+                // offset can only land after that pass; scrollTo before it
+                // would be clamped away against the not-yet-measured content.
+                consoleScroll.getViewTreeObserver().addOnGlobalLayoutListener(
+                        new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                            @Override
+                            public void onGlobalLayout() {
+                                consoleScroll.getViewTreeObserver()
+                                        .removeOnGlobalLayoutListener(this);
+                                consoleScroll.scrollTo(0, restoreY);
+                            }
+                        });
+            }
+        }
 
         setContentView(root);
         if (cachedRoot == null) {
@@ -192,6 +248,30 @@ public class FridaConsoleActivity extends BaseActivity {
                     }
                 });
             });
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (packageView != null && packageView.getText() != null) {
+            outState.putString(KEY_PACKAGE_TEXT, packageView.getText().toString());
+        }
+        if (launchSwitch != null) {
+            outState.putBoolean(KEY_LAUNCH, launchSwitch.isChecked());
+        }
+        if (eternalSwitch != null) {
+            outState.putBoolean(KEY_ETERNAL, eternalSwitch.isChecked());
+        }
+        if (console != null && console.getText() != null && console.getText().length() > 0) {
+            String text = console.getText().toString();
+            if (text.length() > MAX_SAVED_CONSOLE_CHARS) {
+                text = text.substring(text.length() - MAX_SAVED_CONSOLE_CHARS);
+            }
+            outState.putString(KEY_CONSOLE_TEXT, text);
+        }
+        if (consoleScroll != null) {
+            outState.putInt(KEY_CONSOLE_SCROLL_Y, consoleScroll.getScrollY());
         }
     }
 

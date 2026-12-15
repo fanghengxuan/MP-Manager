@@ -1,8 +1,8 @@
 package io.github.abdurazaaqmohammed.re.dex;
 
 import android.app.Activity;
-import android.widget.Toast;
 
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -17,10 +17,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Future;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.re.api.ReHost;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
@@ -40,6 +45,28 @@ public final class JadxDecompileHelper {
 
     private JadxDecompileHelper() {}
 
+    // Anchored at the host bottom bar when the host has one (MainActivity);
+    // hosts without one fall through to MpFeedback's unanchored path.
+    private static void feedback(Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(androidx.appcompat.app.AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL));
+    }
+
+    private static void feedback(Activity activity, @StringRes int messageRes) {
+        feedback(activity, activity.getString(messageRes));
+    }
+
     public static void promptDecompileAction(Activity activity, List<File> dexFiles, File zipFile,
                                              String baseName, Runnable onBrowseJava) {
         if (activity == null || activity.isFinishing()) return;
@@ -49,7 +76,7 @@ public final class JadxDecompileHelper {
                 activity.getString(R.string.export_to_directory)
         };
 
-        new MaterialAlertDialogBuilder(activity)
+        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(activity.getString(R.string.decompile_to_java_jadx))
                 .setItems(options, (dialog, which) -> {
                     dialog.dismiss();
@@ -73,8 +100,7 @@ public final class JadxDecompileHelper {
                         exportDexFiles(activity, dexFiles, targetDir, false);
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                .setNegativeButton(android.R.string.cancel, null)));
     }
 
     public interface ClassExportConsumer {
@@ -118,9 +144,10 @@ public final class JadxDecompileHelper {
             pm.setText(activity.getString(R.string.decompiling));
         }
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 CancellationCheck cancelled = () -> pm != null && pm.isCancelling();
+                Runnable checkpoint = pm != null ? pm.control()::checkpoint : null;
                 BatchResult result;
                 if (asZip) {
                     File parent = target.getParentFile();
@@ -142,7 +169,7 @@ public final class JadxDecompileHelper {
                             if (pm != null && (completed % 15 == 0 || completed == total)) {
                                 pm.setProgress(completed, total);
                             }
-                        }, cancelled);
+                        }, cancelled, checkpoint);
                     }
                     if (result.cancelled || result.totalClasses == 0 || result.exportedCount == 0) {
                         //noinspection ResultOfMethodCallIgnored
@@ -160,24 +187,18 @@ public final class JadxDecompileHelper {
                         if (pm != null && (completed % 15 == 0 || completed == total)) {
                             pm.setProgress(completed, total);
                         }
-                    }, cancelled);
+                    }, cancelled, checkpoint);
                     if (result.cancelled || result.totalClasses == 0 || result.exportedCount == 0) {
                         deleteRecursively(target);
                     }
                 }
 
                 if (result.cancelled) {
-                    AppExecutors.runOnUiIfAlive(activity, () -> {
-                        if (pm != null) pm.dismiss();
-                        Toast.makeText(activity, R.string.cancelled, Toast.LENGTH_SHORT).show();
-                    });
+                    AppExecutors.runOnUiIfAlive(activity, () -> feedback(activity, R.string.cancelled));
                     return;
                 }
                 if (result.totalClasses == 0) {
-                    AppExecutors.runOnUiIfAlive(activity, () -> {
-                        if (pm != null) pm.dismiss();
-                        Toast.makeText(activity, R.string.dex_browser_no_classes, Toast.LENGTH_SHORT).show();
-                    });
+                    AppExecutors.runOnUiIfAlive(activity, () -> feedback(activity, R.string.dex_browser_no_classes));
                     return;
                 }
                 if (result.exportedCount == 0) {
@@ -185,25 +206,34 @@ public final class JadxDecompileHelper {
                 }
 
                 AppExecutors.runOnUiIfAlive(activity, () -> {
-                    if (pm != null) pm.dismiss();
-                    Toast.makeText(activity, activity.getString(R.string.java_saved_to, target.getName()), Toast.LENGTH_LONG).show();
+                    feedback(activity, activity.getString(R.string.java_saved_to, target.getName()));
                     if (activity instanceof ReHost) {
                         ((ReHost) activity).refreshPane(true);
                     }
                 });
             } catch (Exception | LinkageError e) {
                 deleteRecursively(target);
-                AppExecutors.runOnUiIfAlive(activity, () -> {
-                    if (pm != null) pm.dismiss();
-                    new ErrorUtil(activity).showError(e);
-                });
+                AppExecutors.runOnUiIfAlive(activity, () -> new ErrorUtil(activity).showError(e));
+            } finally {
+                if (pm != null) {
+                    pm.onFinished();
+                    pm.dismiss();
+                }
             }
         });
+        if (pm != null) pm.bindFuture(future);
     }
 
     public static BatchResult decompileAllTo(List<File> inputFiles,
                                              ClassExportConsumer consumer,
                                              CancellationCheck cancellation) throws IOException {
+        return decompileAllTo(inputFiles, consumer, cancellation, null);
+    }
+
+    public static BatchResult decompileAllTo(List<File> inputFiles,
+                                             ClassExportConsumer consumer,
+                                             CancellationCheck cancellation,
+                                             Runnable checkpoint) throws IOException {
         if (inputFiles == null || inputFiles.isEmpty()) {
             return new BatchResult(0, 0, false);
         }
@@ -214,6 +244,16 @@ public final class JadxDecompileHelper {
             int failed = 0;
             Throwable firstError = null;
             for (int i = 0; i < total; i++) {
+                if (cancellation != null && cancellation.isCancelled()) {
+                    return new BatchResult(total, exported, failed, true, firstError);
+                }
+                if (checkpoint != null) {
+                    try {
+                        checkpoint.run();
+                    } catch (CancellationException | io.github.abdurazaaqmohammed.util.io.TransferCancelledException e) {
+                        return new BatchResult(total, exported, failed, true, firstError);
+                    }
+                }
                 if (cancellation != null && cancellation.isCancelled()) {
                     return new BatchResult(total, exported, failed, true, firstError);
                 }

@@ -1,5 +1,6 @@
 package io.github.abdurazaaqmohammed.feature.media;
 
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 
@@ -20,6 +21,7 @@ import io.github.abdurazaaqmohammed.util.archive.JpegMetaStrip;
 import io.github.abdurazaaqmohammed.utils.JpegtranJni;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import java.io.File;
@@ -27,6 +29,7 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Future;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 /**
@@ -59,6 +62,15 @@ public class BatchImageTools {
         this.finish = finish;
     }
 
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
+    }
+
     public static boolean isJpegPath(String name) {
         String lower = name.toLowerCase(Locale.ENGLISH);
         return lower.endsWith(".jpg") || lower.endsWith(".jpeg");
@@ -71,7 +83,7 @@ public class BatchImageTools {
     public void batchCrop() {
         List<File> images = selection.selectedImages();
         if (images.isEmpty()) {
-            Extensions.showMessage(context, R.string.no_images_selected);
+            feedback( R.string.no_images_selected);
             return;
         }
         showBatchCropDialog(images);
@@ -80,7 +92,7 @@ public class BatchImageTools {
     public void batchExif() {
         List<File> images = selection.selectedJpegs();
         if (images.isEmpty()) {
-            Extensions.showMessage(context, R.string.no_jpeg_files_selected);
+            feedback( R.string.no_jpeg_files_selected);
             return;
         }
         showBatchExifDialog(images);
@@ -89,7 +101,7 @@ public class BatchImageTools {
     public void batchStrip() {
         List<File> images = selection.selectedJpegs();
         if (images.isEmpty()) {
-            Extensions.showMessage(context, R.string.no_jpeg_files_selected);
+            feedback( R.string.no_jpeg_files_selected);
             return;
         }
         confirmBatchStrip(images);
@@ -124,7 +136,7 @@ public class BatchImageTools {
             if (dims[1] > 0) minH = Math.min(minH, dims[1]);
         }
         if (minW == Integer.MAX_VALUE) {
-            Extensions.showMessage(context, "Cannot read images");
+            feedback(R.string.batch_cannot_read_images);
             return;
         }
         LinearLayout root = new LinearLayout(context);
@@ -155,7 +167,7 @@ public class BatchImageTools {
                         reqH = Integer.parseInt(hInput.getText().toString().trim());
                         if (reqW <= 0 || reqH <= 0) throw new NumberFormatException();
                     } catch (NumberFormatException e) {
-                        Extensions.showMessage(context, R.string.enter_width_and_height);
+                        feedback( R.string.enter_width_and_height);
                         return;
                     }
                     ArrayList<File> targets = new ArrayList<>(images);
@@ -179,7 +191,7 @@ public class BatchImageTools {
                                             }
 
                                             public void onError(String message) {
-                                                Extensions.showMessage(context, message);
+                                                feedback( message);
                                             }
                                         })).create());
                     } else {
@@ -189,17 +201,29 @@ public class BatchImageTools {
     }
 
     private void runBatchCrop(List<File> images, int reqW, int reqH, boolean forceLossy) {
-        ProgressManager pm = new ProgressManager(context, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.image_editor)
+                .setText(context.rss.getString(R.string.processing_x, images.isEmpty() ? "" : images.get(0).getName()))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
+            int done = 0;
+            int skipped = 0;
             try {
                 boolean useJni = PrivilegeManager.Native.loadJpegtranJni(context);
-                int done = 0;
-                int skipped = 0;
-                for (File f : images) {
+                int total = images.size();
+                pm.setProgress(0, Math.max(1, total));
+                pm.setItems(0, total);
+                for (int i = 0; i < total; i++) {
+                    pm.control().checkpoint();
+                    File f = images.get(i);
                     pm.setText(context.rss.getString(R.string.processing_x, f.getName()));
                     int[] dims = imageDims(f);
                     if (dims[0] <= 0 || dims[1] <= 0) {
                         skipped++;
+                        pm.setProgress(i + 1, total);
+                        pm.setItems(i + 1, total);
                         continue;
                     }
                     int w = Math.min(reqW, dims[0]);
@@ -238,6 +262,8 @@ public class BatchImageTools {
                         Bitmap src = BitmapFactory.decodeFile(f.getAbsolutePath(), bitmapOpts);
                         if (src == null) {
                             skipped++;
+                            pm.setProgress(i + 1, total);
+                            pm.setItems(i + 1, total);
                             continue;
                         }
                         int cx = Math.max(0, Math.min(x, src.getWidth() - 1));
@@ -250,6 +276,8 @@ public class BatchImageTools {
                                     jpeg ? 95 : 100, fos);
                         } catch (Exception e) {
                             skipped++;
+                            pm.setProgress(i + 1, total);
+                            pm.setItems(i + 1, total);
                             continue;
                         } finally {
                             if (out != src) out.recycle();
@@ -267,16 +295,30 @@ public class BatchImageTools {
                         }
                     }
                     done++;
+                    pm.setProgress(i + 1, total);
+                    pm.setItems(i + 1, total);
                 }
-                pm.dismiss();
                 int doneCount = done;
                 int skippedCount = skipped;
                 context.handler.post(() -> finishBatchOp(context.getString(R.string.cropped_xskippedx, doneCount, skippedCount)));
+            } catch (TransferCancelledException ignored) {
+                int doneCount = done;
+                int skippedCount = skipped;
+                context.handler.post(() -> {
+                    if (doneCount > 0) {
+                        finishBatchOp(context.getString(R.string.cropped_xskippedx, doneCount, skippedCount));
+                    } else {
+                        feedback(R.string.op_cancelled);
+                    }
+                });
             } catch (Exception e) {
-                pm.dismiss();
                 new ErrorUtil(context).showError(e);
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void showBatchExifDialog(List<File> images) {
@@ -321,27 +363,53 @@ public class BatchImageTools {
     }
 
     private void runBatchExif(List<File> images, String[] tags, String[] vals) {
-        ProgressManager pm = new ProgressManager(context, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.image_editor)
+                .setText(context.rss.getString(R.string.processing_x, images.isEmpty() ? "" : images.get(0).getName()))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             int done = 0;
-            for (File f : images) {
-                pm.setText(context.rss.getString(R.string.processing_x, f.getName()));
-                try {
-                    backupImage(f);
-                    ExifInterface exif =
-                            new ExifInterface(f.getAbsolutePath());
-                    for (int i = 0; i < tags.length; i++) {
-                        if (!vals[i].isEmpty()) exif.setAttribute(tags[i], vals[i]);
+            try {
+                int total = images.size();
+                pm.setProgress(0, Math.max(1, total));
+                pm.setItems(0, total);
+                for (int i = 0; i < total; i++) {
+                    pm.control().checkpoint();
+                    File f = images.get(i);
+                    pm.setText(context.rss.getString(R.string.processing_x, f.getName()));
+                    try {
+                        backupImage(f);
+                        ExifInterface exif =
+                                new ExifInterface(f.getAbsolutePath());
+                        for (int t = 0; t < tags.length; t++) {
+                            if (!vals[t].isEmpty()) exif.setAttribute(tags[t], vals[t]);
+                        }
+                        exif.saveAttributes();
+                        done++;
+                    } catch (Exception ignored) {
                     }
-                    exif.saveAttributes();
-                    done++;
-                } catch (Exception ignored) {
+                    pm.setProgress(i + 1, total);
+                    pm.setItems(i + 1, total);
                 }
+                int doneCount = done;
+                context.handler.post(() -> finishBatchOp(context.rss.getString(R.string.updated_i_of_i, doneCount, images.size())));
+            } catch (TransferCancelledException ignored) {
+                int doneCount = done;
+                context.handler.post(() -> {
+                    if (doneCount > 0) {
+                        finishBatchOp(context.rss.getString(R.string.updated_i_of_i, doneCount, images.size()));
+                    } else {
+                        feedback(R.string.op_cancelled);
+                    }
+                });
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
-            pm.dismiss();
-            int doneCount = done;
-            context.handler.post(() -> finishBatchOp(context.rss.getString(R.string.updated_i_of_i, doneCount, images.size())));
         });
+        pm.bindFuture(future);
     }
 
     private void confirmBatchStrip(List<File> images) {
@@ -354,21 +422,47 @@ public class BatchImageTools {
     }
 
     private void runBatchStrip(List<File> images) {
-        ProgressManager pm = new ProgressManager(context, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.remove_metadata)
+                .setText(context.rss.getString(R.string.processing_x, images.isEmpty() ? "" : images.get(0).getName()))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             int done = 0;
-            for (File f : images) {
-                pm.setText(context.rss.getString(R.string.processing_x, f.getName()));
-                try {
-                    backupImage(f);
-                    JpegMetaStrip.stripFile(f);
-                    done++;
-                } catch (Exception ignored) {
+            try {
+                int total = images.size();
+                pm.setProgress(0, Math.max(1, total));
+                pm.setItems(0, total);
+                for (int i = 0; i < total; i++) {
+                    pm.control().checkpoint();
+                    File f = images.get(i);
+                    pm.setText(context.rss.getString(R.string.processing_x, f.getName()));
+                    try {
+                        backupImage(f);
+                        JpegMetaStrip.stripFile(f);
+                        done++;
+                    } catch (Exception ignored) {
+                    }
+                    pm.setProgress(i + 1, total);
+                    pm.setItems(i + 1, total);
                 }
+                int doneCount = done;
+                context.handler.post(() -> finishBatchOp(context.getString(R.string.removed_metadata_fromxofx, doneCount, images.size())));
+            } catch (TransferCancelledException ignored) {
+                int doneCount = done;
+                context.handler.post(() -> {
+                    if (doneCount > 0) {
+                        finishBatchOp(context.getString(R.string.removed_metadata_fromxofx, doneCount, images.size()));
+                    } else {
+                        feedback(R.string.op_cancelled);
+                    }
+                });
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
-            pm.dismiss();
-            int doneCount = done;
-            context.handler.post(() -> finishBatchOp(context.getString(R.string.removed_metadata_fromxofx, doneCount, images.size())));
         });
+        pm.bindFuture(future);
     }
 }

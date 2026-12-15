@@ -55,11 +55,13 @@ import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.SplitArchiveUtil;
 import io.github.abdurazaaqmohammed.util.archive.ZipCompat;
+import io.github.abdurazaaqmohammed.util.archive.ZipProgressPump;
 import io.github.abdurazaaqmohammed.util.hash.HashUtil;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
+import io.github.abdurazaaqmohammed.util.io.ZipTransferControl;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ColorUtil;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
@@ -145,6 +147,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -187,6 +190,17 @@ public class FileOpener {
         MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void feedback(@androidx.annotation.StringRes int resId) {
         feedback(context.getString(resId));
     }
@@ -196,6 +210,9 @@ public class FileOpener {
     }
 
     public void openWithForFile(File file, String fileName) {
+        if (file != null && !file.isDirectory() && !ArchiveBrowseUtil.isBrowsable(file)) {
+            context.recordOpenedFileHistory(pane1, file);
+        }
         if (fileName != null && FileUtils.matchExt("." + FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT), FileUtils.IMAGE_EXTS)) {
             withReadableCopy(file, readable -> {
                 if (StickerUtil.isLottieSticker(readable)) {
@@ -1779,88 +1796,107 @@ public class FileOpener {
     }
 
     private void showKernelInfoDialog(File file, String fileName) {
-        ProgressManager pm = new ProgressManager(context, true).show();
-        pm.setText(context.getString(R.string.loading));
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.loading)
+                .setText(context.getString(R.string.loading))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
 
-        AppExecutors.io().execute(() -> {
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             StringBuilder sb = new StringBuilder();
-            sb.append("File: ").append(fileName).append("\n");
-            sb.append("Size: ").append(FileSize.getHumanReadableFileSize(file.length()))
-                    .append(" (").append(file.length()).append(" bytes)\n\n");
+            try {
+                sb.append("File: ").append(fileName).append("\n");
+                sb.append("Size: ").append(FileSize.getHumanReadableFileSize(file.length()))
+                        .append(" (").append(file.length()).append(" bytes)\n\n");
 
-            String arch = "Unknown / Compressed";
-            String banner = null;
+                String arch = "Unknown / Compressed";
+                String banner = null;
 
-            try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-                long len = raf.length();
-                if (len > 64) {
-                    raf.seek(0x38);
-                    byte[] m = new byte[4];
-                    raf.readFully(m);
-                    if (m[0] == 'A' && m[1] == 'R' && m[2] == 'M' && m[3] == 0x64) {
-                        arch = "ARM64 (AArch64 Linux Kernel Image)";
-                    }
-                }
-                if (len > 40 && arch.startsWith("Unknown")) {
-                    raf.seek(0x24);
-                    int zMagic = Integer.reverseBytes(raf.readInt());
-                    if (zMagic == 0x016f2818) {
-                        arch = "ARM 32-bit (zImage Linux Kernel)";
-                    }
-                }
-
-                // Scan for "Linux version "
-                raf.seek(0);
-                byte[] buffer = new byte[65536];
-                byte[] pattern = "Linux version ".getBytes(StandardCharsets.US_ASCII);
-                long bytesScanned = 0;
-                long maxScan = Math.min(len, 32L * 1024 * 1024);
-
-                outer:
-                while (bytesScanned < maxScan) {
-                    int read = raf.read(buffer);
-                    if (read <= 0) break;
-                    for (int i = 0; i < read - pattern.length; i++) {
-                        boolean match = true;
-                        for (int j = 0; j < pattern.length; j++) {
-                            if (buffer[i + j] != pattern[j]) {
-                                match = false;
-                                break;
-                            }
-                        }
-                        if (match) {
-                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                            int p = i;
-                            while (p < read && buffer[p] != 0 && buffer[p] != '\n' && baos.size() < 1024) {
-                                baos.write(buffer[p]);
-                                p++;
-                            }
-                            banner = new String(baos.toByteArray(), StandardCharsets.UTF_8).trim();
-                            break outer;
+                try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+                    long len = raf.length();
+                    if (len > 64) {
+                        raf.seek(0x38);
+                        byte[] m = new byte[4];
+                        raf.readFully(m);
+                        if (m[0] == 'A' && m[1] == 'R' && m[2] == 'M' && m[3] == 0x64) {
+                            arch = "ARM64 (AArch64 Linux Kernel Image)";
                         }
                     }
-                    bytesScanned += read;
-                    if (read == buffer.length) {
-                        raf.seek(Math.max(0, bytesScanned - pattern.length));
+                    if (len > 40 && arch.startsWith("Unknown")) {
+                        raf.seek(0x24);
+                        int zMagic = Integer.reverseBytes(raf.readInt());
+                        if (zMagic == 0x016f2818) {
+                            arch = "ARM 32-bit (zImage Linux Kernel)";
+                        }
                     }
+
+                    // Scan for "Linux version "
+                    raf.seek(0);
+                    byte[] buffer = new byte[65536];
+                    byte[] pattern = "Linux version ".getBytes(StandardCharsets.US_ASCII);
+                    long bytesScanned = 0;
+                    long maxScan = Math.min(len, 32L * 1024 * 1024);
+
+                    outer:
+                    while (bytesScanned < maxScan) {
+                        pm.control().checkpoint();
+                        int read = raf.read(buffer);
+                        if (read <= 0) break;
+                        for (int i = 0; i < read - pattern.length; i++) {
+                            boolean match = true;
+                            for (int j = 0; j < pattern.length; j++) {
+                                if (buffer[i + j] != pattern[j]) {
+                                    match = false;
+                                    break;
+                                }
+                            }
+                            if (match) {
+                                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                                int p = i;
+                                while (p < read && buffer[p] != 0 && buffer[p] != '\n' && baos.size() < 1024) {
+                                    baos.write(buffer[p]);
+                                    p++;
+                                }
+                                banner = new String(baos.toByteArray(), StandardCharsets.UTF_8).trim();
+                                break outer;
+                            }
+                        }
+                        bytesScanned += read;
+                        pm.setBytes(bytesScanned, maxScan);
+                        if (read == buffer.length) {
+                            raf.seek(Math.max(0, bytesScanned - pattern.length));
+                        }
+                    }
+                } catch (TransferCancelledException e) {
+                    throw e;
+                } catch (Exception e) {
+                    sb.append("Error inspecting: ").append(e.getMessage()).append("\n");
                 }
-            } catch (Exception e) {
-                sb.append("Error inspecting: ").append(e.getMessage()).append("\n");
-            }
 
-            sb.append("Architecture: ").append(arch).append("\n\n");
-            if (banner != null && !banner.isEmpty()) {
-                sb.append("Kernel Version Banner:\n").append(banner).append("\n");
-            } else {
-                sb.append("Kernel Version Banner: (Embedded banner not found; kernel may be compressed or stripped)\n");
-            }
+                sb.append("Architecture: ").append(arch).append("\n\n");
+                if (banner != null && !banner.isEmpty()) {
+                    sb.append("Kernel Version Banner:\n").append(banner).append("\n");
+                } else {
+                    sb.append("Kernel Version Banner: (Embedded banner not found; kernel may be compressed or stripped)\n");
+                }
 
-            final String infoText = sb.toString();
-            AppExecutors.runOnUiIfAlive(context, () -> {
-                pm.dismiss();
-                new MaterialAlertDialogBuilder(context)
+                final String infoText = sb.toString();
+                AppExecutors.runOnUiIfAlive(context, () -> {
+                    if (pm.isCancelling()) return;
+                    MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
+                android.content.Context dialogContext = builder.getContext();
+                TextView body = new TextView(dialogContext);
+                AppFont.applyTo(body);
+                body.setText(infoText);
+                body.setTextIsSelectable(true);
+                int pad = (int) (16 * dialogContext.getResources().getDisplayMetrics().density);
+                body.setPadding(pad, pad / 2, pad, pad);
+                ScrollView scroll = new ScrollView(dialogContext);
+                scroll.addView(body);
+                applyDialogChrome(DialogUtil.showHorizontal(builder
                         .setTitle("Kernel Info: " + fileName)
-                        .setMessage(infoText)
+                        .setView(scroll)
                         .setPositiveButton(android.R.string.ok, null)
                         .setNeutralButton("📋 Copy", (d, w) -> {
                             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1868,12 +1904,16 @@ public class FileOpener {
                                 cm.setPrimaryClip(ClipData.newPlainText("Kernel Info", infoText));
                                 feedback(R.string.copied);
                             }
-                        })
-                        .show();
-            });
+                        })));
+                });
+            } catch (TransferCancelledException ignored) {
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
+            }
         });
+        pm.bindFuture(future);
     }
-
 
     private void showXmlFunctions(File file, String fileName) {
         withReadableCopy(file, readable -> {
@@ -1908,41 +1948,59 @@ public class FileOpener {
     }
 
     private void formatXmlFile(File readable, File original, String fileName) {
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.format_xml)
+                .setText(context.getString(R.string.format_xml))
+                .setProgress(0, 3)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
+            File out = new File(context.getCacheDir(), System.currentTimeMillis() + "_formatted.xml");
             try {
+                pm.control().checkpoint();
                 DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
                 dbf.setNamespaceAware(true);
                 Document doc;
                 try (InputStream is = FileUtils.getInputStream(readable)) {
                     doc = dbf.newDocumentBuilder().parse(is);
                 }
+                pm.setProgress(1, 3);
+                pm.control().checkpoint();
                 Transformer transformer =
                         TransformerFactory.newInstance().newTransformer();
                 transformer.setOutputProperty(OutputKeys.INDENT, "yes");
                 transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
-                File out = new File(context.getCacheDir(), System.currentTimeMillis() + "_formatted.xml");
                 try (FileOutputStream fos = new FileOutputStream(out)) {
                     transformer.transform(new DOMSource(doc),
                             new StreamResult(fos));
                 }
+                pm.setProgress(2, 3);
+                pm.control().checkpoint();
                 if (!readable.getAbsolutePath().equals(original.getAbsolutePath())) {
                     PrivilegeManager.Files.copyFile(context, out.getAbsolutePath(), original.getAbsolutePath(), true);
                 } else {
                     FileUtils.copyFile(out, readable);
                 }
-                out.delete();
-                pm.dismiss();
+                pm.setProgress(3, 3);
                 context.handler.post(() -> {
                     feedback(R.string.xml_formatted);
                     context.loadFolderInPane(original.getParentFile(), pane1);
                 });
             } catch (Exception e) {
-                pm.dismiss();
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    context.handler.post(() -> feedback(R.string.cancelled));
+                    return;
+                }
                 new ErrorUtil(context).showError(e);
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void showShellScriptDialog(File readable, File original, String fileName) {
@@ -2018,6 +2076,9 @@ public class FileOpener {
 
     /** Backup safety first, then smart Web Preview prompt (if eligible), explicit defaults and ordinary dispatch. */
     public void handleFileClick(File file, String fileName) {
+        if (file != null && !file.isDirectory() && !ArchiveBrowseUtil.isBrowsable(file)) {
+            context.recordOpenedFileHistory(pane1, file);
+        }
         try {
             context.clearGreen(pane1);
         } catch (Exception ignored) {}
@@ -2206,7 +2267,7 @@ public class FileOpener {
 
         String msg = context.getString(R.string.unsparse_image_msg) + sizeStr;
 
-        new MaterialAlertDialogBuilder(context)
+        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                 .setTitle(R.string.unsparse_image_title)
                 .setMessage(msg)
                 .setPositiveButton(R.string.unsparse_btn, (d, w) -> {
@@ -2215,50 +2276,52 @@ public class FileOpener {
                     if (dotIdx > 0) baseName = baseName.substring(0, dotIdx);
                     File outRaw = new File(file.getParentFile(), baseName + "_raw.img");
 
-                    ProgressManager pm = new ProgressManager(context, false).show();
-                    pm.setText(context.getString(R.string.unsparsing_progress, fileName));
+                    ProgressManager pm = new ProgressManager(context, false)
+                            .setOperation(R.string.unsparse_image_title)
+                            .setText(context.getString(R.string.unsparsing_progress, fileName))
+                            .setControllable(true)
+                            .setHideable(false)
+                            .show();
 
-                    AppExecutors.io().execute(() -> {
+                    Future<?> future = AppExecutors.io().submit(() -> {
                         try {
                             SystemImageEngine.unsparseToFile(file, outRaw,
                                     new SystemImageEngine.ProgressCallback() {
                                 @Override
                                 public void onProgress(String message, int percent) {
-                                    AppExecutors.runOnUiIfAlive(context, () -> {
-                                        pm.setText(message);
-                                        pm.setProgress(percent, 100);
-                                    });
+                                    pm.setText(message);
+                                    pm.setProgress(percent, 100);
                                 }
 
                                 @Override
                                 public void onError(String error) {
-                                    AppExecutors.runOnUiIfAlive(context, () -> {
-                                        pm.dismiss();
-                                        feedback(context.getString(R.string.fileopener_error, error));
-                                    });
+                                    AppExecutors.runOnUiIfAlive(context, () ->
+                                            feedback(context.getString(R.string.fileopener_error, error)));
                                 }
 
                                 @Override
                                 public void onSuccess(File result) {
                                     AppExecutors.runOnUiIfAlive(context, () -> {
-                                        pm.dismiss();
                                         feedback(context.getString(
                                                 R.string.unsparsed_success, result.getName()));
                                         context.reloadCurrentFolder();
                                     });
                                 }
-                            });
+                            }, pm.control());
+                        } catch (TransferCancelledException ignored) {
+                            AppExecutors.runOnUiIfAlive(context, () -> feedback(R.string.op_cancelled));
                         } catch (Exception e) {
-                            AppExecutors.runOnUiIfAlive(context, () -> {
-                                pm.dismiss();
-                                feedback(context.getString(R.string.unsparse_failed, e.getMessage()));
-                            });
+                            AppExecutors.runOnUiIfAlive(context, () ->
+                                    feedback(context.getString(R.string.unsparse_failed, e.getMessage())));
+                        } finally {
+                            pm.onFinished();
+                            pm.dismiss();
                         }
                     });
+                    pm.bindFuture(future);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.open_with, (d, w) -> openWithDefaultOrDialog(file, fileName))
-                .show();
+                .setNeutralButton(R.string.open_with, (d, w) -> openWithDefaultOrDialog(file, fileName))));
     }
 
     private File stageZipEntry(ZipEntryInfo zipEntry) throws IOException {
@@ -2462,12 +2525,12 @@ public class FileOpener {
 
         Runnable showInitial = () -> {
             if (shown.compareAndSet(false, true)) {
-                AlertDialog d = new MaterialAlertDialogBuilder(context)
+                AlertDialog d = DialogUtil.showHorizontal(BaseDialog.builder(context)
                         .setTitle(R.string.share_zip)
                         .setMessage(context.getString(R.string.confirm_share_zip, baseName))
                         .setPositiveButton(R.string.share, (dia, w) -> onConfirm.run())
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+                        .setNegativeButton(android.R.string.cancel, null));
+                applyDialogChrome(d);
                 dialogRef.set(d);
             }
         };
@@ -2481,12 +2544,11 @@ public class FileOpener {
             context.handler.post(() -> {
                 context.handler.removeCallbacks(showInitial);
                 if (shown.compareAndSet(false, true)) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.share_zip)
                             .setMessage(context.getString(R.string.confirm_share_zip, nameWithSize))
                             .setPositiveButton(R.string.share, (dia, w) -> onConfirm.run())
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     AlertDialog d = dialogRef.get();
                     if (d != null && d.isShowing()) {
@@ -2502,14 +2564,46 @@ public class FileOpener {
         showShareZipConfirmDialog(folder.getName(), Collections.singletonList(folder), () -> doShareFolderAsZip(folder));
     }
 
+    private static long measureBytes(File target, ProgressManager pm) {
+        if (target == null) return 0L;
+        long total = 0L;
+        java.util.ArrayDeque<File> stack = new java.util.ArrayDeque<>();
+        stack.push(target);
+        while (!stack.isEmpty()) {
+            pm.control().checkpoint();
+            File cur = stack.pop();
+            if (cur.isFile()) {
+                total += cur.length();
+            } else if (cur.isDirectory()) {
+                File[] children = cur.listFiles();
+                if (children != null) {
+                    for (File child : children) stack.push(child);
+                }
+            }
+        }
+        return total;
+    }
+
+    private static long measureBytes(List<File> targets, ProgressManager pm) {
+        long total = 0L;
+        if (targets != null) {
+            for (File f : targets) total += measureBytes(f, pm);
+        }
+        return total;
+    }
+
     private void doShareFolderAsZip(File folder) {
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.setText(context.getString(R.string.compressing));
-        pm.show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.compressing)
+                .setText(context.getString(R.string.compressing))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             File zipFile = null;
             File stagedDir = null;
             try {
+                pm.control().checkpoint();
                 File cacheDir = new File(context.getCacheDir(), "shared_zips");
                 if (!cacheDir.exists()) cacheDir.mkdirs();
                 File[] existing = cacheDir.listFiles();
@@ -2529,17 +2623,30 @@ public class FileOpener {
                     sourceToCompress = new File(stagedDir, folder.getName());
                     PrivilegeManager.Files.stageTree(context, folder.getAbsolutePath(), sourceToCompress);
                 }
+                pm.control().checkpoint();
+                pm.setBytes(0, Math.max(1L, measureBytes(sourceToCompress, pm)));
 
                 ZipParameters params = new ZipParameters();
                 params.setCompressionMethod(CompressionMethod.DEFLATE);
                 params.setCompressionLevel(CompressionLevel.NORMAL);
                 try (ZipFile zf = new ZipFile(zipFile)) {
-                    zf.addFolder(sourceToCompress, params);
+                    ZipTransferControl zControl = ZipTransferControl.attach(zf, pm.control());
+                    ZipProgressPump pump = new ZipProgressPump(
+                            zControl != null ? zControl.monitor() : zf.getProgressMonitor(),
+                            pm.listener(), null);
+                    pump.start();
+                    try {
+                        zf.addFolder(sourceToCompress, params);
+                    } finally {
+                        pump.stop();
+                        if (zControl != null) zControl.detach();
+                    }
                 }
+                pm.control().checkpoint();
 
                 final File finalZip = zipFile;
                 context.handler.post(() -> {
-                    pm.dismiss();
+                    if (pm.isCancelling()) return;
                     try {
                         Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", finalZip);
                         Intent intent = new Intent(Intent.ACTION_SEND);
@@ -2552,18 +2659,19 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                final File fz = zipFile;
-                context.handler.post(() -> {
-                    pm.dismiss();
-                    if (fz != null && fz.exists()) fz.delete();
-                    new ErrorUtil(context).showError(e);
-                });
+                if (zipFile != null && zipFile.exists()) zipFile.delete();
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                }
             } finally {
+                pm.onFinished();
+                pm.dismiss();
                 if (stagedDir != null) {
                     FileUtils.deleteTree(stagedDir, null);
                 }
             }
         });
+        pm.bindFuture(future);
     }
 
     public void shareFoldersAsZip(List<File> files) {
@@ -2577,13 +2685,17 @@ public class FileOpener {
     }
 
     private void doShareFilesAsZip(List<File> files, String baseName) {
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.setText(context.getString(R.string.compressing));
-        pm.show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.compressing)
+                .setText(context.getString(R.string.compressing))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             File zipFile = null;
             File stagedDir = null;
             try {
+                pm.control().checkpoint();
                 File cacheDir = new File(context.getCacheDir(), "shared_zips");
                 if (!cacheDir.exists()) cacheDir.mkdirs();
                 File[] existing = cacheDir.listFiles();
@@ -2595,30 +2707,47 @@ public class FileOpener {
                 }
                 zipFile = new File(cacheDir, (baseName != null && !baseName.isEmpty() ? baseName : "archive") + ".zip");
                 if (zipFile.exists()) zipFile.delete();
+                pm.setBytes(0, Math.max(1L, measureBytes(files, pm)));
 
                 ZipParameters params = new ZipParameters();
                 params.setCompressionMethod(CompressionMethod.DEFLATE);
                 params.setCompressionLevel(CompressionLevel.NORMAL);
                 try (ZipFile zf = new ZipFile(zipFile)) {
-                    for (File f : files) {
-                        File source = f;
-                        if (PrivilegeManager.Staging.needsStaging(context, f)) {
-                            if (stagedDir == null) {
-                                stagedDir = new File(context.getCacheDir(), "stage_share_" + System.currentTimeMillis());
-                                stagedDir.mkdirs();
+                    ZipTransferControl zControl = ZipTransferControl.attach(zf, pm.control());
+                    ZipProgressPump pump = new ZipProgressPump(
+                            zControl != null ? zControl.monitor() : zf.getProgressMonitor(),
+                            pm.listener(), null);
+                    pump.start();
+                    try {
+                        for (int i = 0; i < files.size(); i++) {
+                            pm.control().checkpoint();
+                            pm.setItems(i, files.size());
+                            File f = files.get(i);
+                            File source = f;
+                            if (PrivilegeManager.Staging.needsStaging(context, f)) {
+                                if (stagedDir == null) {
+                                    stagedDir = new File(context.getCacheDir(), "stage_share_" + System.currentTimeMillis());
+                                    stagedDir.mkdirs();
+                                }
+                                source = new File(stagedDir, f.getName());
+                                if (f.isDirectory()) PrivilegeManager.Files.stageTree(context, f.getAbsolutePath(), source);
+                                else PrivilegeManager.Files.stageFile(context, f.getAbsolutePath(), source);
                             }
-                            source = new File(stagedDir, f.getName());
-                            if (f.isDirectory()) PrivilegeManager.Files.stageTree(context, f.getAbsolutePath(), source);
-                            else PrivilegeManager.Files.stageFile(context, f.getAbsolutePath(), source);
+                            pm.control().checkpoint();
+                            if (source.isDirectory()) zf.addFolder(source, params);
+                            else zf.addFile(source, params);
+                            pm.setItems(i + 1, files.size());
                         }
-                        if (source.isDirectory()) zf.addFolder(source, params);
-                        else zf.addFile(source, params);
+                    } finally {
+                        pump.stop();
+                        if (zControl != null) zControl.detach();
                     }
                 }
+                pm.control().checkpoint();
 
                 final File finalZip = zipFile;
                 context.handler.post(() -> {
-                    pm.dismiss();
+                    if (pm.isCancelling()) return;
                     try {
                         Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", finalZip);
                         Intent intent = new Intent(Intent.ACTION_SEND);
@@ -2631,18 +2760,19 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                final File fz = zipFile;
-                context.handler.post(() -> {
-                    pm.dismiss();
-                    if (fz != null && fz.exists()) fz.delete();
-                    new ErrorUtil(context).showError(e);
-                });
+                if (zipFile != null && zipFile.exists()) zipFile.delete();
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                }
             } finally {
+                pm.onFinished();
+                pm.dismiss();
                 if (stagedDir != null) {
                     FileUtils.deleteTree(stagedDir, null);
                 }
             }
         });
+        pm.bindFuture(future);
     }
 
     public void shareMixedFilesAndFolders(List<File> folders, List<File> plainFiles) {
@@ -2657,13 +2787,17 @@ public class FileOpener {
     }
 
     private void doShareMixedFilesAndFolders(List<File> folders, List<File> plainFiles, String baseName) {
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.setText(context.getString(R.string.compressing));
-        pm.show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.compressing)
+                .setText(context.getString(R.string.compressing))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             File zipFile = null;
             File stagedDir = null;
             try {
+                pm.control().checkpoint();
                 File cacheDir = new File(context.getCacheDir(), "shared_zips");
                 if (!cacheDir.exists()) cacheDir.mkdirs();
                 File[] existing = cacheDir.listFiles();
@@ -2675,31 +2809,49 @@ public class FileOpener {
                 }
                 zipFile = new File(cacheDir, (baseName != null && !baseName.isEmpty() ? baseName : "archive") + ".zip");
                 if (zipFile.exists()) zipFile.delete();
+                pm.setBytes(0, Math.max(1L, measureBytes(folders, pm)));
 
                 ZipParameters params = new ZipParameters();
                 params.setCompressionMethod(CompressionMethod.DEFLATE);
                 params.setCompressionLevel(CompressionLevel.NORMAL);
                 try (ZipFile zf = new ZipFile(zipFile)) {
-                    for (File f : folders) {
-                        File source = f;
-                        if (PrivilegeManager.Staging.needsStaging(context, f)) {
-                            if (stagedDir == null) {
-                                stagedDir = new File(context.getCacheDir(), "stage_share_" + System.currentTimeMillis());
-                                stagedDir.mkdirs();
+                    ZipTransferControl zControl = ZipTransferControl.attach(zf, pm.control());
+                    ZipProgressPump pump = new ZipProgressPump(
+                            zControl != null ? zControl.monitor() : zf.getProgressMonitor(),
+                            pm.listener(), null);
+                    pump.start();
+                    try {
+                        for (int i = 0; i < folders.size(); i++) {
+                            pm.control().checkpoint();
+                            pm.setItems(i, folders.size());
+                            File f = folders.get(i);
+                            File source = f;
+                            if (PrivilegeManager.Staging.needsStaging(context, f)) {
+                                if (stagedDir == null) {
+                                    stagedDir = new File(context.getCacheDir(), "stage_share_" + System.currentTimeMillis());
+                                    stagedDir.mkdirs();
+                                }
+                                source = new File(stagedDir, f.getName());
+                                PrivilegeManager.Files.stageTree(context, f.getAbsolutePath(), source);
                             }
-                            source = new File(stagedDir, f.getName());
-                            PrivilegeManager.Files.stageTree(context, f.getAbsolutePath(), source);
+                            pm.control().checkpoint();
+                            if (source.isDirectory()) zf.addFolder(source, params);
+                            else zf.addFile(source, params);
+                            pm.setItems(i + 1, folders.size());
                         }
-                        if (source.isDirectory()) zf.addFolder(source, params);
-                        else zf.addFile(source, params);
+                    } finally {
+                        pump.stop();
+                        if (zControl != null) zControl.detach();
                     }
                 }
+                pm.control().checkpoint();
 
                 List<Uri> uris = new ArrayList<>();
                 uris.add(FileProvider.getUriForFile(context, context.getPackageName() + ".provider", zipFile));
 
                 if (plainFiles != null) {
                     for (File sf : plainFiles) {
+                        pm.control().checkpoint();
                         File readableFile = sf;
                         if (SafFs.isSaf(sf) || !(sf.exists() && sf.canRead() && appReadable(sf))) {
                             if (PrivilegeManager.Files.fileOpsOn(context)) {
@@ -2714,10 +2866,10 @@ public class FileOpener {
                         }
                     }
                 }
+                pm.control().checkpoint();
 
-                final File finalZip = zipFile;
                 context.handler.post(() -> {
-                    pm.dismiss();
+                    if (pm.isCancelling()) return;
                     try {
                         Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
                         intent.setType("*/*");
@@ -2729,18 +2881,19 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                final File fz = zipFile;
-                context.handler.post(() -> {
-                    pm.dismiss();
-                    if (fz != null && fz.exists()) fz.delete();
-                    new ErrorUtil(context).showError(e);
-                });
+                if (zipFile != null && zipFile.exists()) zipFile.delete();
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                }
             } finally {
+                pm.onFinished();
+                pm.dismiss();
                 if (stagedDir != null) {
                     FileUtils.deleteTree(stagedDir, null);
                 }
             }
         });
+        pm.bindFuture(future);
     }
 
     public void shareZipFolderAsZip(ZipEntryInfo entry) {
@@ -2750,12 +2903,12 @@ public class FileOpener {
 
         Runnable showInitial = () -> {
             if (shown.compareAndSet(false, true)) {
-                AlertDialog d = new MaterialAlertDialogBuilder(context)
+                AlertDialog d = DialogUtil.showHorizontal(BaseDialog.builder(context)
                         .setTitle(R.string.share_zip)
                         .setMessage(context.getString(R.string.confirm_share_zip, entry.getName()))
                         .setPositiveButton(R.string.share, (dia, w) -> doShareZipFolderAsZip(entry))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show();
+                        .setNegativeButton(android.R.string.cancel, null));
+                applyDialogChrome(d);
                 dialogRef.set(d);
             }
         };
@@ -2769,12 +2922,11 @@ public class FileOpener {
             context.handler.post(() -> {
                 context.handler.removeCallbacks(showInitial);
                 if (shown.compareAndSet(false, true)) {
-                    new MaterialAlertDialogBuilder(context)
+                    applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                             .setTitle(R.string.share_zip)
                             .setMessage(context.getString(R.string.confirm_share_zip, nameWithSize))
                             .setPositiveButton(R.string.share, (dia, w) -> doShareZipFolderAsZip(entry))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
+                            .setNegativeButton(android.R.string.cancel, null)));
                 } else {
                     AlertDialog d = dialogRef.get();
                     if (d != null && d.isShowing()) {
@@ -2786,13 +2938,17 @@ public class FileOpener {
     }
 
     private void doShareZipFolderAsZip(ZipEntryInfo entry) {
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.setText(context.getString(R.string.compressing));
-        pm.show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.compressing)
+                .setText(context.getString(R.string.compressing))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        java.util.concurrent.Future<?> future = AppExecutors.io().submit(() -> {
             File zipFile = null;
             File stageExtractDir = null;
             try {
+                pm.control().checkpoint();
                 File cacheDir = new File(context.getCacheDir(), "shared_zips");
                 if (!cacheDir.exists()) cacheDir.mkdirs();
                 zipFile = new File(cacheDir, entry.getName().replaceAll("[^a-zA-Z0-9._-]", "_") + ".zip");
@@ -2810,6 +2966,7 @@ public class FileOpener {
                             entry.getZipFile(), ArchiveBrowseUtil.getCachedPassword(entry.getZipFile()));
                     List<ArchiveBrowseUtil.RawEntry> overlay = ArchiveStagingStore.applyOverlay(stagedSession, baseEntries);
                     for (ArchiveBrowseUtil.RawEntry re : overlay) {
+                        pm.control().checkpoint();
                         if (!re.path().startsWith(prefix)) continue;
                         String rel = re.path().substring(prefix.length());
                         if (rel.isEmpty()) continue;
@@ -2833,6 +2990,7 @@ public class FileOpener {
                 } else {
                     try (ZipFile srcZip = ZipCompat.openZip(entry.getZipFile())) {
                         for (FileHeader fh : srcZip.getFileHeaders()) {
+                            pm.control().checkpoint();
                             if (fh.getFileName().startsWith(prefix)) {
                                 String rel = fh.getFileName().substring(prefix.length());
                                 if (rel.isEmpty()) continue;
@@ -2847,17 +3005,30 @@ public class FileOpener {
                         }
                     }
                 }
+                pm.control().checkpoint();
+                pm.setBytes(0, Math.max(1L, measureBytes(extractTarget, pm)));
 
                 ZipParameters params = new ZipParameters();
                 params.setCompressionMethod(CompressionMethod.DEFLATE);
                 params.setCompressionLevel(CompressionLevel.NORMAL);
                 try (ZipFile outZf = new ZipFile(zipFile)) {
-                    outZf.addFolder(extractTarget, params);
+                    ZipTransferControl zControl = ZipTransferControl.attach(outZf, pm.control());
+                    ZipProgressPump pump = new ZipProgressPump(
+                            zControl != null ? zControl.monitor() : outZf.getProgressMonitor(),
+                            pm.listener(), null);
+                    pump.start();
+                    try {
+                        outZf.addFolder(extractTarget, params);
+                    } finally {
+                        pump.stop();
+                        if (zControl != null) zControl.detach();
+                    }
                 }
+                pm.control().checkpoint();
 
                 final File finalZip = zipFile;
                 context.handler.post(() -> {
-                    pm.dismiss();
+                    if (pm.isCancelling()) return;
                     try {
                         Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", finalZip);
                         Intent intent = new Intent(Intent.ACTION_SEND);
@@ -2870,18 +3041,19 @@ public class FileOpener {
                     }
                 });
             } catch (Exception e) {
-                final File fz = zipFile;
-                context.handler.post(() -> {
-                    pm.dismiss();
-                    if (fz != null && fz.exists()) fz.delete();
-                    new ErrorUtil(context).showError(e);
-                });
+                if (zipFile != null && zipFile.exists()) zipFile.delete();
+                if (!TransferCancelledException.isCancellation(e) && !pm.isCancelling()) {
+                    context.handler.post(() -> new ErrorUtil(context).showError(e));
+                }
             } finally {
+                pm.onFinished();
+                pm.dismiss();
                 if (stageExtractDir != null) {
                     FileUtils.deleteTree(stageExtractDir, null);
                 }
             }
         });
+        pm.bindFuture(future);
     }
 
     private static boolean appReadable(File file) {

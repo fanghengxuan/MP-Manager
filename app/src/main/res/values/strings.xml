@@ -69,7 +69,6 @@
     <string name="edit">Edit</string>
     <string name="reading_mode_paged">Page by page</string>
     <string name="reading_mode_comic">Continuous scroll</string>
-    <string name="reading_mode_switched_comic">Continuous scroll</string>
     <string name="reading_mode_switched_paged">Page by page</string>
     <string name="comic_options">Comic mode options</string>
     <string name="comic_options_hint">Fit height keeps each page fully visible; fit width fills the screen width and flows long strips. Spacing adds a gap between pages.</string>
@@ -202,6 +201,8 @@
     <string name="delete">Delete</string>
     <string name="exit">Exit</string>
     <string name="compile">Compile</string>
+    <string name="compile_resources">Compile resources</string>
+    <string name="compile_smali">Compile smali</string>
     <string name="preferences">Preferences</string>
     <string name="compilation_options">Compilation options</string>
     <string name="dex_version">Dex version</string>
@@ -215,7 +216,6 @@
     <string name="save_in_background">Compile in background (faster saving, uses more battery)</string>
     <string name="navigation_drawer_open">Open navigation drawer</string>
     <string name="navigation_drawer_close">Close navigation drawer</string>
-    <string name="press_again_msg">Press back again to cancel</string>
     <string name="press_back_again_to_exit">Press back again to exit</string>
     <string name="error">Error</string>
     <string name="error_x">Error: %1$s</string>
@@ -287,6 +287,7 @@
     <string name="image_viewer">Image viewer</string>
     <string name="hex_editor">Hex editor</string>
     <string name="out_of_memory_operation">Not enough free memory for this operation. Try a smaller file, or close other apps and retry.</string>
+    <string name="decompile_oom_tip">Tip: Switch DEX Engine to "jf" (baksmali) or enable "Keep DEX" in Decompile Options.</string>
     
     <string name="media_player">Media player</string>
     <string name="apk_info">APK info</string>
@@ -440,6 +441,7 @@
     <string name="quick_edit">Quick edit</string>
     <string name="compare_apks">Compare APKs</string>
     <string name="batch_sign">Batch sign APKs</string>
+    <string name="sign_file">Sign file</string>
     <string name="batch_optimize">Optimize APKs</string>
     <string name="batch_install">Install APKs</string>
     <string name="batch_install_confirm_msg">Install %1$d selected APK(s) sequentially?</string>
@@ -501,6 +503,10 @@
     <string name="rename_failed">Rename failed: %1$s</string>
     <string name="renamed_successfully">Renamed successfully</string>
     <string name="deleted_successfully">Deleted successfully</string>
+    <string name="setedit_added_to_favorites">Added to favorites ❤️</string>
+    <string name="setedit_removed_from_favorites">Removed from favorites</string>
+    <string name="setedit_system_props_cannot_delete">System properties cannot be deleted</string>
+    <string name="editor_selection_too_large">Selection too large to send to the plugin</string>
     <string name="delete_failed">Delete failed: %1$s</string>
     <string name="uploading">Uploading %1$s</string>
     <string name="renaming">Renaming…</string>
@@ -554,6 +560,9 @@
     <string name="build_true">True</string>
     <string name="build_dex_lib_internal">Internal (REAndroid)</string>
     <string name="build_dex_lib_developer">developer-krushna</string>
+    <string name="build_res_engine">Resources compiler</string>
+    <string name="build_res_engine_reandroid">REAndroid</string>
+    <string name="build_res_engine_aapt2">AAPT2</string>
     <string name="root_mode_is_disabled">Root mode is disabled</string>
     <string name="reboot">Reboot</string>
     <string name="reboot_recovery">Reboot Recovery</string>
@@ -618,6 +627,8 @@
     <string name="invalid_password">Invalid password</string>
     <string name="restore_backup">Restore backup</string>
     <string name="restore">Restore</string>
+    <string name="confirm_delete_dialog">Confirm before deleting</string>
+    <string name="confirm_delete_dialog_desc">When enabled, deleting files asks for confirmation first. Turn off to delete immediately; Dead Man safety warnings for protected system paths still appear.</string>
     <string name="show_restore_dialog">Show restore dialog for .bak files</string>
     <string name="show_restore_dialog_desc">When enabled, tapping an editor backup asks to restore it. Turn off to open the backup with the original file type instead. MIUI and Android backup archives still open normally.</string>
 
@@ -665,6 +676,11 @@
     <string name="replacement_errors">Replacement Errors</string>
     <string name="fix_first">Fix First</string>
     <string name="search_exceed">The number of search results exceeds the limit, the search has been stopped</string>
+    <string name="dex_search_value_format_error">Value format error</string>
+    <string name="dex_search_pattern_slow">This pattern may take a very long time on large files</string>
+    <string name="dex_search_find_empty">Find text cannot be empty</string>
+    <string name="command_helper_name_empty">Name cannot be empty</string>
+    <string name="command_helper_template_empty">Command template cannot be empty</string>
     
     <!-- ApkToolsHandler strings -->
     <string name="select_activity">Select Activity</string>
@@ -913,6 +929,7 @@ Layout Inspector
     <string name="apk_compare_installed_signer">Installed copy signed by %1$s</string>
     <string name="apk_compare_title">Install %1$s?</string>
     <string name="apk_compare_signature_warning">Warning: this APK is signed by a different key than the already installed app with the same package name. It is not an update of that app. Android will refuse to install it on top (INSTALL_FAILED_UPDATE_INCOMPATIBLE) unless you uninstall the existing copy first — so make sure you trust this file before you do.</string>
+    <string name="apk_compare_downgrade_warning">Warning: this APK is an older version than the already installed app with the same package name. Android will refuse to install it on top (INSTALL_FAILED_VERSION_DOWNGRADE) unless you uninstall the newer version first or use a downgrade bypass such as Core Patch.</string>
     <string name="install_core_patch">How to install a differently signed APK (Core Patch)</string>
     <string name="install_save_data">Keep app data</string>
     <string name="install_security_scan">Security scan: this APK was flagged before installation</string>
@@ -1040,7 +1057,6 @@ Layout Inspector
     <string name="descending">Descending</string>
     <string name="select_none">Select none</string>
     <string name="new_key">New Key</string>
-    <string name="access_mode">Access mode</string>
     <string name="shizuku_mode">Shizuku</string>
     <string name="shizuku_not_running">Shizuku not running</string>
     <string name="shizuku_running_no_perm">Shizuku running, permission missing</string>
@@ -1264,6 +1280,7 @@ Layout Inspector
     <string name="logcat_save">Save</string>
     <string name="logcat_saved_to">Saved to %s</string>
     <string name="logcat_save_failed">Failed: %s</string>
+    <string name="shell_log_save_failed">Failed to save: %1$s</string>
     <string name="logcat_empty">No log lines</string>
     <string name="logcat_copy">Copy</string>
     <string name="logcat_copied">Copied</string>
@@ -1307,7 +1324,6 @@ Layout Inspector
     <string name="right_menu_hide_headers">Right menu hide headers</string>
     
     <string name="plugin_create_shortcut">Create shortcut</string>
-    <string name="plugin_expand">Expand</string>
     <string name="plugin_shortcut_done">Shortcut request sent</string>
     <string name="plugin_shortcut_unsupported">Launcher does not allow shortcuts</string>
     <string name="plugin_shortcut_old_android">Shortcuts need Android 8 or newer</string>
@@ -1402,25 +1418,13 @@ Strings are sent to the external service you configured.</string>
     <string name="arsc_translation_applied">Applied %1$d string change(s)</string>
     <string name="accent_follow_material">Follow material color</string>
     <string name="accent_custom_value">Custom (%1$s)</string>
-    <string name="tools_hub_refresh_packs">Refresh packs</string>
-    <string name="tools_hub_refreshing">Refreshing pack catalog…</string>
-    <string name="tools_hub_updated">Catalog updated</string>
-    <string name="tools_hub_refresh_failed">Could not refresh, keeping cached catalog</string>
     <string name="tools_hub_status">Status:</string>
     <string name="tools_hub_trusted">Trusted</string>
     <string name="tools_hub_not_trusted">Not trusted</string>
     <string name="tools_hub_app_info">App info</string>
     <string name="tools_hub_disable">Disable</string>
     <string name="tools_hub_trust">Trust</string>
-    <string name="tools_hub_tool_packs">Tool packs</string>
-    <string name="tools_hub_remove_msg">Remove this pack and its %1$d tools?</string>
     <string name="tools_hub_remove">Remove</string>
-    <string name="tools_hub_update">Update</string>
-    <string name="tools_hub_open">Open</string>
-    <string name="tools_hub_get">Get</string>
-    <string name="tools_hub_pick_apk">Pick %1$s.apk</string>
-    <string name="tools_hub_not_apk">Not an APK file</string>
-    <string name="tools_hub_installed_toast">%1$s installed</string>
     <string name="tools_hub_certificate">Certificate (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(unavailable)</string>
     <string name="plugin_hook_actions">Plugin actions</string>
@@ -2040,14 +2044,15 @@ Strings are sent to the external service you configured.</string>
     <string name="last_updated_date">Last updated date</string>
     <string name="first_install_date">First install date</string>
     <string name="sign_apk">Sign APK</string>
-    <string name="decompile_reandroid_apkeditor">Decompile (REAndroid APKEditor)</string>
+    <string name="decompile_aapt2_resources">Decompile resources (AAPT2)</string>
+    <string name="aapt2_decompile_done">AAPT2 resources decompiled to %1$s (%2$d XML files)</string>
+    <string name="aapt2_decompile_no_resources">No decompilable resources were found in this APK</string>
     <string name="optimize_apk">Optimize APK</string>
     <string name="refactor_obfuscated_resource_names">Refactor obfuscated resource names</string>
     <string name="protect_reandroid_apkeditor">Protect (REAndroid APKEditor)</string>
     <string name="clone_apk">Clone APK</string>
     <string name="add_toast_dialog">Add Toast / Dialog</string>
     <string name="remove_all_toasts">Remove all toasts</string>
-    <string name="remove_signature">Remove signature</string>
     <string name="signature_health">Signature health</string>
     <string name="manifest_toggles">Manifest toggles</string>
     <string name="open_url">Open URL</string>
@@ -2103,6 +2108,7 @@ Strings are sent to the external service you configured.</string>
     <string name="failed_to_renamex">Failed to rename %1$s</string>
     <string name="checksums_for_multiple_zip_entries_not_supported">Checksums for multiple zip entries not supported</string>
     <string name="no_images_selected">No images selected</string>
+    <string name="batch_cannot_read_images">Cannot read images</string>
     <string name="no_jpeg_files_selected">No JPEG files selected</string>
     <string name="command_helper_not_supported_for_zip_entries">Command Helper not supported for zip entries</string>
     <string name="bad_regex">Bad regex</string>
@@ -2722,6 +2728,9 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="payload_extract_success">Partition extracted: %1$s</string>
     <string name="payload_extract_all_success">Extracted %1$d partitions</string>
     <string name="payload_copy_hash">Copy SHA-256 Hash</string>
+    <string name="payload_parse_failed">Failed to parse payload: %1$s</string>
+    <string name="payload_extract_failed">Extraction failed: %1$s</string>
+    <string name="payload_extract_error">Extraction error: %1$s</string>
 
     <!-- Safety warnings for sensitive tools -->
     <string name="safety_warning_title">⚠️ Safety Warning</string>
@@ -3270,6 +3279,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="dex_editor">DEX editor</string>
     <string name="arm64_disassembler">ARM64 disassembler</string>
     <string name="boot_image_inspector">Boot image inspector</string>
+    <string name="boot_repacked_successfully">Boot image repacked and updated successfully!</string>
     <string name="customize_open_with">Open with order</string>
     <string name="customize_open_with_hint">Long-press to drag items; tap eye icon to hide or show</string>
     <string name="empty_folder">Empty folder</string>
@@ -3662,15 +3672,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="perm_desc_hardware">Declares or accesses a device hardware capability.</string>
     <string name="perm_desc_declared_by_apk">Internal permission declared by this APK to guard its own components.</string>
     <string name="perm_desc_custom_fallback">Custom permission defined by an app, SDK, or device vendor.</string>
-    <string name="settings_section_general_appearance">General &amp; Appearance</string>
-    <string name="settings_section_interface_bars">Interface &amp; Bars</string>
-    <string name="settings_section_files_folders">Files &amp; Folders</string>
-    <string name="settings_section_behavior_haptics">Behavior &amp; Haptics</string>
-    <string name="settings_section_apk_signing">APK &amp; Signing</string>
-    <string name="settings_section_root">Root &amp; Elevated Access</string>
-    <string name="settings_section_backup_about">Backup, Storage &amp; About</string>
-    <string name="settings_card_file_menu_sidebar">File menu &amp; sidebar</string>
-    <string name="settings_card_apk_install">APK &amp; Installation</string>
     <string name="search_settings">Search settings…</string>
     <string name="settings_no_results">No matching settings found</string>
     <string name="settings_layout">Settings layout</string>
@@ -3939,4 +3940,16 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="arsc_path_copied">Resource path copied to clipboard.</string>
     <string name="lp_target_compare_arsc_row">Resource / folder row</string>
     <string name="lp_action_compare_arsc_copy">Copy full resource path</string>
+    <string name="dex_settings_input_key">Input key</string>
+    <string name="dex_settings_no_browser">No browser found</string>
+    <string name="dex_settings_set_api_key_first">Set API key first</string>
+    <string name="dex_settings_fetching_models">Fetching models</string>
+    <string name="dex_settings_no_models_found">No Gemini models found</string>
+    <string name="dex_settings_models_loaded">%1$d models loaded</string>
+    <string name="setedit_key_empty">Key cannot be empty</string>
+    <string name="editor_no_browser_available">No browser available</string>
+    <string name="dialog_enter_output_path_manually">Enter output directory path manually</string>
+    <string name="signing_key_file_missing">Signing key file not found: %1$s. Update the path in Sign Settings.</string>
+    <string name="privacy_auditing">Auditing APK privacy…</string>
+    <string name="flutter_extracting_strings">Extracting strings…</string>
 </resources>

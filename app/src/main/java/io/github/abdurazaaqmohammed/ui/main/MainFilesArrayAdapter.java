@@ -5,6 +5,7 @@ import io.github.abdurazaaqmohammed.data.prefs.FolderPins;
 import io.github.abdurazaaqmohammed.data.prefs.ListPrefs;
 import io.github.abdurazaaqmohammed.domain.files.ZipEntryInfo;
 import io.github.abdurazaaqmohammed.feature.apk.ApkIconHelper;
+import io.github.abdurazaaqmohammed.feature.apk.FolderCompiler;
 import io.github.abdurazaaqmohammed.feature.apk.InstallUtil;
 import io.github.abdurazaaqmohammed.feature.boot.BootInspectManager;
 import io.github.abdurazaaqmohammed.feature.database.DatabaseFormat;
@@ -88,6 +89,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -1109,6 +1111,7 @@ final View.OnClickListener originalClickListener;
         }
         if (!isInZip && isSafTarget(multi, file)) {
             disabledIds.add(FileMenuOrder.BATCH_SIGN);
+            disabledIds.add(FileMenuOrder.SIGN_FILE);
             disabledIds.add(FileMenuOrder.BATCH_OPT);
             disabledIds.add(FileMenuOrder.BATCH_INSTALL);
             disabledIds.add(FileMenuOrder.BATCH_CROP);
@@ -1235,6 +1238,9 @@ final View.OnClickListener originalClickListener;
 
         if (!multi && !isInZip && file != null && !file.isDirectory() && (ArchiveUtil.isSupportedArchive(fileName) || ArchiveBrowseUtil.isBrowsable(file) || ArchiveUtil.isMiuiOrAndroidBackup(file))) {
             visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.EXTRACT, FileMenuOrder.labelFor(context, FileMenuOrder.EXTRACT, direction)));
+        }
+        if (!multi && !isInZip && file != null && !file.isDirectory() && isSignableFile(fileName)) {
+            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.SIGN_FILE, FileMenuOrder.labelFor(context, FileMenuOrder.SIGN_FILE, direction)));
         }
 
         RecyclerView.Adapter a = ((RecyclerView) context.findViewById(pane1 ? R.id.listViewPane2 : R.id.listViewPane1)).getAdapter();
@@ -1386,6 +1392,12 @@ final View.OnClickListener originalClickListener;
             if (decompiledApkBuildType != null) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE,
                         FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE, direction)));
+            } else if (FolderCompiler.isResourceFolder(file)) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE_RES,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE_RES, direction)));
+            } else if (FolderCompiler.isSmaliFolder(file)) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE_SMALI,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.COMPILE_SMALI, direction)));
             }
         }
 
@@ -1507,27 +1519,35 @@ final View.OnClickListener originalClickListener;
                         new CompareZipDialog(context, f1, f2, label1, label2).show();
                         return;
                     }
-                    ProgressManager zipStageProgress = new ProgressManager(context, true).show();
+                    ProgressManager zipStageProgress = new ProgressManager(context, true)
+                            .setCancellable(true)
+                            .setOperation(context.getString(R.string.loading))
+                            .show();
                     zipStageProgress.setText(context.getString(R.string.loading));
-                    AppExecutors.io().execute(() -> {
+                    Future<?> stageFuture = AppExecutors.io().submit(() -> {
                         try {
                             File f1 = resolveCompareFile(zipObj1);
+                            if (zipStageProgress.isCancelling() || Thread.currentThread().isInterrupted()) return;
                             File f2 = resolveCompareFile(zipObj2);
+                            if (zipStageProgress.isCancelling() || Thread.currentThread().isInterrupted()) return;
                             AppExecutors.runOnUiIfAlive(context, () -> {
-                                zipStageProgress.dismiss();
-                                if (f1 != null && f2 != null) {
+                                if (!zipStageProgress.isCancelling() && f1 != null && f2 != null) {
                                     new CompareZipDialog(context, f1, f2, label1, label2).show();
                                 }
                             });
                         } catch (Exception e) {
-                            AppExecutors.runOnUiIfAlive(context, () -> {
-                                zipStageProgress.dismiss();
-                                if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
-                                    new ErrorUtil(context).showError(e);
-                                }
-                            });
+                            if (io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)
+                                    || zipStageProgress.isCancelling()
+                                    || Thread.currentThread().isInterrupted()) {
+                                return;
+                            }
+                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                        } finally {
+                            zipStageProgress.onFinished();
+                            zipStageProgress.dismiss();
                         }
                     });
+                    zipStageProgress.bindFuture(stageFuture);
                     return;
                 }
                 case FileMenuOrder.CMP_ARSC: {
@@ -1707,6 +1727,15 @@ final View.OnClickListener originalClickListener;
                     if (isInZip || multi) return;
                     fileOps.extractArchive(file);
                     return;
+                case FileMenuOrder.SIGN_FILE:
+                    if (isInZip || multi || file == null || file.isDirectory() || file instanceof SafFile) return;
+                    String lowerSignName = file.getName().toLowerCase(Locale.ROOT);
+                    boolean isSplitArchive = lowerSignName.endsWith(".xapk")
+                            || lowerSignName.endsWith(".apks")
+                            || lowerSignName.endsWith(".apkm")
+                            || lowerSignName.endsWith(".aspk");
+                    SignatureKeyDialog.show(context, file, isSplitArchive);
+                    return;
                 case FileMenuOrder.SPLIT:
                     if (isInZip || multi || file == null || !isPlainLocal(file)) return;
                     SplitDialog.showSplit(context, file);
@@ -1759,6 +1788,12 @@ final View.OnClickListener originalClickListener;
                     if (file != null && s.decompiledApkBuildType != null) {
                         context.showBuildApkDialog(file, s.decompiledApkBuildType, true);
                     }
+                    return;
+                case FileMenuOrder.COMPILE_RES:
+                    if (file != null) context.compileResourceFolder(file);
+                    return;
+                case FileMenuOrder.COMPILE_SMALI:
+                    if (file != null) context.compileSmaliFolder(file);
                     return;
                 default:
                     switch (actionId) {
@@ -2458,6 +2493,19 @@ final View.OnClickListener originalClickListener;
             }
         } catch (Exception ignored) {}
         return null;
+    }
+
+    // The sign dialog handles the APK family only.
+    // It renames output with an APK extension pattern.
+    // Plain zip and jar signing through apksig is not verified.
+    private static boolean isSignableFile(String fileName) {
+        if (fileName == null) return false;
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".apk")
+                || lower.endsWith(".xapk")
+                || lower.endsWith(".apks")
+                || lower.endsWith(".apkm")
+                || lower.endsWith(".aspk");
     }
 
     public void handleSwipe(int position) {

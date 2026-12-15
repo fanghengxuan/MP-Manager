@@ -1,7 +1,6 @@
 package io.github.abdurazaaqmohammed.feature.system.shell;
 
 
-import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
 
 import android.content.ClipData;
@@ -17,6 +16,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -30,6 +30,7 @@ import android.widget.TextView;
 
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 
 import androidx.activity.OnBackPressedCallback;
@@ -166,6 +167,29 @@ public class CommandShellActivity extends BaseActivity {
     private boolean hasPartialLine = false;
     private boolean lastCharWasCr = false;
 
+    private static final long OUTPUT_FLUSH_INTERVAL_MS = 32L;
+
+    private enum OutputKind { LINE, STDOUT_CHUNK, STDERR_CHUNK }
+
+    private static final class PendingOutput {
+        final OutputKind kind;
+        final String text;
+
+        PendingOutput(OutputKind kind, String text) {
+            this.kind = kind;
+            this.text = text;
+        }
+    }
+
+    private final Object outputBufferLock = new Object();
+    private final ArrayDeque<PendingOutput> pendingOutputQueue = new ArrayDeque<>();
+    private boolean outputFlushScheduled = false;
+    private long lastOutputFlushUptimeMs = 0L;
+    private boolean autoFollowOutput = true;
+    private boolean programmaticScroll = false;
+    private final Runnable flushOutputRunnable = this::flushPendingOutputOnUi;
+    private final Runnable scrollToBottomRunnable = this::scrollOutputToBottomImmediate;
+
     private final Object autoPromptLock = new Object();
     private final Queue<String> autoOptionQueue = new ArrayDeque<>();
     private final StringBuilder autoPromptBuffer = new StringBuilder();
@@ -178,7 +202,14 @@ public class CommandShellActivity extends BaseActivity {
         userStopped = true;
         runState.cancel(activeRunId);
         activeRunId = 0L;
+        synchronized (outputBufferLock) {
+            pendingOutputQueue.clear();
+            outputFlushScheduled = false;
+        }
         mainHandler.removeCallbacksAndMessages(null);
+        if (outputVerticalScroll != null) {
+            outputVerticalScroll.removeCallbacks(scrollToBottomRunnable);
+        }
         clearAutoPromptState();
         final OutputStream os = activeStdin;
         activeStdin = null;
@@ -344,10 +375,31 @@ public class CommandShellActivity extends BaseActivity {
         outputVerticalScroll = findViewById(R.id.output_vertical_scroll);
         outputHorizontalScroll = findViewById(R.id.output_horizontal_scroll);
         terminalOutputTv = findViewById(R.id.terminal_output_tv);
+        outputVerticalScroll.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener)
+                (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                    if (programmaticScroll) return;
+                    if (isOutputNearBottom()) {
+                        autoFollowOutput = true;
+                    } else if (scrollY < oldScrollY) {
+                        autoFollowOutput = false;
+                    }
+                });
         outputHorizontalScroll.addOnLayoutChangeListener((v, left, top, right, bottom,
                                                         oldLeft, oldTop, oldRight, oldBottom) -> {
             if (wordWrap && (right - left) != (oldRight - oldLeft)) {
                 outputHorizontalScroll.post(this::applyWordWrap);
+            }
+        });
+        terminalOutputTv.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                    oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (autoFollowOutput && bottom != oldBottom) {
+                scrollOutputToBottomImmediate();
+            }
+        });
+        outputVerticalScroll.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                        oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (autoFollowOutput && (bottom - top) != (oldBottom - oldTop)) {
+                scrollOutputToBottomImmediate();
             }
         });
         applyWordWrap();
@@ -357,10 +409,13 @@ public class CommandShellActivity extends BaseActivity {
         saveBtn = findViewById(R.id.save_button);
 
         topBtn.setOnClickListener(v -> {
-            outputVerticalScroll.fullScroll(View.FOCUS_UP);
-            outputHorizontalScroll.fullScroll(View.FOCUS_LEFT);
+            autoFollowOutput = false;
+            scrollOutputToTop();
         });
-        bottomBtn.setOnClickListener(v -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
+        bottomBtn.setOnClickListener(v -> {
+            autoFollowOutput = true;
+            scrollOutputToBottomImmediate();
+        });
         saveBtn.setOnClickListener(v -> saveOutputLog());
 
         updateQuickButtonsState();
@@ -575,10 +630,10 @@ public class CommandShellActivity extends BaseActivity {
     private void toggleBookmark(String cmd) {
         if (bookmarkSet.contains(cmd)) {
             bookmarkSet.remove(cmd);
-            Extensions.showMessage(this, getString(R.string.bookmark_removed_message, cmd));
+            feedback( getString(R.string.bookmark_removed_message, cmd));
         } else {
             bookmarkSet.add(cmd);
-            Extensions.showMessage(this, getString(R.string.bookmark_added_message, cmd));
+            feedback( getString(R.string.bookmark_added_message, cmd));
         }
         saveBookmarks();
         updateCommandBoxState(commandEdit.getText() != null ? commandEdit.getText().toString() : "");
@@ -611,16 +666,26 @@ public class CommandShellActivity extends BaseActivity {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("Shell Output", sb.toString()));
-            Extensions.showMessage(this, R.string.copied);
+            feedback( R.string.copied);
         }
     }
 
     private void clearOutput() {
+        synchronized (outputBufferLock) {
+            pendingOutputQueue.clear();
+            outputFlushScheduled = false;
+        }
+        mainHandler.removeCallbacks(flushOutputRunnable);
+        if (outputVerticalScroll != null) {
+            outputVerticalScroll.removeCallbacks(scrollToBottomRunnable);
+        }
         outputLines.clear();
         filteredLines.clear();
         hasPartialLine = false;
         lastCharWasCr = false;
+        autoFollowOutput = true;
         terminalOutputTv.setText("");
+        scrollOutputToTop();
         updateQuickButtonsState();
     }
 
@@ -747,6 +812,7 @@ public class CommandShellActivity extends BaseActivity {
         suppressingTextWatch = false;
         updateQuickButtonsState();
 
+        autoFollowOutput = true;
         appendOutputLine("$ " + cmd);
         if (!nativeCmd.equals(cmd)) {
             appendOutputLine("[Auto-translated] > " + nativeCmd);
@@ -842,7 +908,12 @@ public class CommandShellActivity extends BaseActivity {
                     suggestionAdapter.setItems(Collections.emptyList());
                     updateCommandBoxState(getEnteredCommand());
                     commandsRv.setVisibility(View.GONE);
+                    flushPendingOutputOnUi();
                     updateQuickButtonsState();
+                    if (autoFollowOutput && outputVerticalScroll != null) {
+                        outputVerticalScroll.removeCallbacks(scrollToBottomRunnable);
+                        outputVerticalScroll.post(scrollToBottomRunnable);
+                    }
                 });
             }
         });
@@ -1134,67 +1205,176 @@ public class CommandShellActivity extends BaseActivity {
         updateQuickButtonsState();
     }
 
+    private int getOutputMaxScrollY() {
+        if (outputVerticalScroll == null || outputVerticalScroll.getChildCount() == 0) return 0;
+        View child = outputVerticalScroll.getChildAt(0);
+        return Math.max(0, child.getHeight()
+                + outputVerticalScroll.getPaddingTop()
+                + outputVerticalScroll.getPaddingBottom()
+                - outputVerticalScroll.getHeight());
+    }
+
+    private boolean isOutputNearBottom() {
+        if (outputVerticalScroll == null || outputVerticalScroll.getChildCount() == 0) return true;
+        return outputVerticalScroll.getScrollY() >= getOutputMaxScrollY() - dp(32);
+    }
+
+    private void scrollOutputToBottomImmediate() {
+        if (outputVerticalScroll == null || outputVerticalScroll.getChildCount() == 0) return;
+        if (terminalOutputTv != null && terminalOutputTv.hasSelection()) return;
+        // Direct scrollTo avoids NestedScrollView.fullScroll focus-stealing, which jumps to y=0 on relayout.
+        int bottom = getOutputMaxScrollY();
+        programmaticScroll = true;
+        try {
+            outputVerticalScroll.scrollTo(0, bottom);
+        } finally {
+            programmaticScroll = false;
+        }
+    }
+
+    private void scrollOutputToTop() {
+        programmaticScroll = true;
+        try {
+            if (outputVerticalScroll != null) outputVerticalScroll.scrollTo(0, 0);
+            if (outputHorizontalScroll != null) outputHorizontalScroll.scrollTo(0, 0);
+        } finally {
+            programmaticScroll = false;
+        }
+    }
+
+    private void scrollOutputByPage(int direction) {
+        if (outputVerticalScroll == null) return;
+        int step = Math.max(dp(120), (int) (outputVerticalScroll.getHeight() * 0.85f));
+        int target = Math.max(0, Math.min(getOutputMaxScrollY(), outputVerticalScroll.getScrollY() + direction * step));
+        programmaticScroll = true;
+        try {
+            outputVerticalScroll.scrollTo(0, target);
+        } finally {
+            programmaticScroll = false;
+        }
+        autoFollowOutput = isOutputNearBottom();
+    }
+
     private void appendOutputLine(String line) {
-        mainHandler.post(() -> {
-            hasPartialLine = false;
-            lastCharWasCr = false;
-            appendNewLineOnUi(line);
-            outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
-            updateQuickButtonsState();
-        });
+        enqueueOutput(OutputKind.LINE, line == null ? "" : line);
     }
 
     private void appendStderrChunk(String chunk) {
         if (TextUtils.isEmpty(chunk)) return;
-        mainHandler.post(() -> {
-            hasPartialLine = false;
-            lastCharWasCr = false;
-            String normalized = chunk.replace("\r\n", "\n").replace('\r', '\n');
-            String[] parts = normalized.split("\n", -1);
-            for (int i = 0; i < parts.length; i++) {
-                if (i == parts.length - 1 && parts[i].isEmpty()) break;
-                appendNewLineOnUi("[stderr] " + parts[i]);
-            }
-            outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
-            updateQuickButtonsState();
-        });
+        enqueueOutput(OutputKind.STDERR_CHUNK, chunk);
     }
 
     private void appendOutputChunk(String chunk) {
         if (TextUtils.isEmpty(chunk)) return;
-        mainHandler.post(() -> {
-            int start = 0;
-            for (int i = 0; i < chunk.length(); i++) {
-                char ch = chunk.charAt(i);
-                if (ch == '\r') {
-                    if (i > start) {
-                        appendSegmentToPartialOnUi(chunk.substring(start, i));
-                    }
-                    flushPartialLineOnUi();
-                    lastCharWasCr = true;
-                    start = i + 1;
-                } else if (ch == '\n') {
-                    if (lastCharWasCr && i == start) {
-                        lastCharWasCr = false;
-                        start = i + 1;
-                        continue;
-                    }
-                    lastCharWasCr = false;
-                    if (i > start) {
-                        appendSegmentToPartialOnUi(chunk.substring(start, i));
-                    }
-                    flushPartialLineOnUi();
-                    start = i + 1;
+        enqueueOutput(OutputKind.STDOUT_CHUNK, chunk);
+    }
+
+    private void enqueueOutput(OutputKind kind, String text) {
+        if (isFinishing() || isDestroyed()) return;
+        synchronized (outputBufferLock) {
+            pendingOutputQueue.addLast(new PendingOutput(kind, text));
+            if (!outputFlushScheduled) {
+                outputFlushScheduled = true;
+                long elapsed = SystemClock.uptimeMillis() - lastOutputFlushUptimeMs;
+                long delay = elapsed >= OUTPUT_FLUSH_INTERVAL_MS ? 0L : (OUTPUT_FLUSH_INTERVAL_MS - elapsed);
+                if (delay == 0L) {
+                    mainHandler.post(flushOutputRunnable);
                 } else {
-                    lastCharWasCr = false;
+                    mainHandler.postDelayed(flushOutputRunnable, delay);
                 }
             }
-            if (start < chunk.length()) {
-                appendSegmentToPartialOnUi(chunk.substring(start));
+        }
+    }
+
+    private void flushPendingOutputOnUi() {
+        List<PendingOutput> batch;
+        synchronized (outputBufferLock) {
+            outputFlushScheduled = false;
+            mainHandler.removeCallbacks(flushOutputRunnable);
+            lastOutputFlushUptimeMs = SystemClock.uptimeMillis();
+            if (pendingOutputQueue.isEmpty()) return;
+            batch = new ArrayList<>(pendingOutputQueue);
+            pendingOutputQueue.clear();
+        }
+        if (isFinishing() || isDestroyed() || terminalOutputTv == null) return;
+
+        // Clear stale TextView focus before appending so NestedScrollView won't snap back to cursor offset 0.
+        if (terminalOutputTv.isFocused() && !terminalOutputTv.hasSelection()) {
+            terminalOutputTv.clearFocus();
+        }
+
+        boolean hadRenderedLines = !filteredLines.isEmpty();
+        String query = currentSearchQuery();
+        StringBuilder batchAppend = new StringBuilder();
+        boolean[] needFullRender = {false};
+
+        for (PendingOutput item : batch) {
+            switch (item.kind) {
+                case LINE -> {
+                    hasPartialLine = false;
+                    lastCharWasCr = false;
+                    appendNewLineToBatch(item.text, query, batchAppend);
+                }
+                case STDERR_CHUNK -> {
+                    hasPartialLine = false;
+                    lastCharWasCr = false;
+                    String normalized = item.text.replace("\r\n", "\n").replace('\r', '\n');
+                    String[] parts = normalized.split("\n", -1);
+                    for (int i = 0; i < parts.length; i++) {
+                        if (i == parts.length - 1 && parts[i].isEmpty()) break;
+                        appendNewLineToBatch("[stderr] " + parts[i], query, batchAppend);
+                    }
+                }
+                case STDOUT_CHUNK -> {
+                    String chunk = item.text;
+                    int start = 0;
+                    for (int i = 0; i < chunk.length(); i++) {
+                        char ch = chunk.charAt(i);
+                        if (ch == '\r') {
+                            if (i > start) {
+                                appendSegmentToBatch(chunk.substring(start, i), query, batchAppend, needFullRender);
+                            }
+                            flushPartialLineToBatch(query, batchAppend);
+                            lastCharWasCr = true;
+                            start = i + 1;
+                        } else if (ch == '\n') {
+                            if (lastCharWasCr && i == start) {
+                                lastCharWasCr = false;
+                                start = i + 1;
+                                continue;
+                            }
+                            lastCharWasCr = false;
+                            if (i > start) {
+                                appendSegmentToBatch(chunk.substring(start, i), query, batchAppend, needFullRender);
+                            }
+                            flushPartialLineToBatch(query, batchAppend);
+                            start = i + 1;
+                        } else {
+                            lastCharWasCr = false;
+                        }
+                    }
+                    if (start < chunk.length()) {
+                        appendSegmentToBatch(chunk.substring(start), query, batchAppend, needFullRender);
+                    }
+                }
             }
-            outputVerticalScroll.post(() -> outputVerticalScroll.fullScroll(View.FOCUS_DOWN));
-            updateQuickButtonsState();
-        });
+        }
+
+        if (needFullRender[0]) {
+            filterOutput(query);
+        } else if (batchAppend.length() > 0) {
+            if (!hadRenderedLines) {
+                terminalOutputTv.setText(batchAppend);
+            } else {
+                terminalOutputTv.append(batchAppend);
+            }
+        }
+
+        updateQuickButtonsState();
+        if (autoFollowOutput && outputVerticalScroll != null) {
+            outputVerticalScroll.removeCallbacks(scrollToBottomRunnable);
+            outputVerticalScroll.post(scrollToBottomRunnable);
+        }
     }
 
     private String currentSearchQuery() {
@@ -1207,23 +1387,19 @@ public class CommandShellActivity extends BaseActivity {
                 || line.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT));
     }
 
-    private void appendNewLineOnUi(String line) {
+    private void appendNewLineToBatch(String line, String query, StringBuilder batchAppend) {
         outputLines.add(line);
-        String query = currentSearchQuery();
         if (matchesCurrentFilter(line, query)) {
+            boolean isFirst = filteredLines.isEmpty();
             filteredLines.add(line);
-            if (TextUtils.isEmpty(terminalOutputTv.getText()) && filteredLines.size() == 1) {
-                terminalOutputTv.setText(line);
-            } else {
-                terminalOutputTv.append("\n" + line);
-            }
+            if (!isFirst) batchAppend.append('\n');
+            batchAppend.append(line);
         }
     }
 
-    private void appendSegmentToPartialOnUi(String seg) {
-        String query = currentSearchQuery();
+    private void appendSegmentToBatch(String seg, String query, StringBuilder batchAppend, boolean[] needFullRender) {
         if (!hasPartialLine) {
-            appendNewLineOnUi(seg);
+            appendNewLineToBatch(seg, query, batchAppend);
             hasPartialLine = true;
             return;
         }
@@ -1240,15 +1416,15 @@ public class CommandShellActivity extends BaseActivity {
             } else {
                 filteredLines.add(updated);
             }
-            terminalOutputTv.append(seg);
+            batchAppend.append(seg);
         } else {
-            filterOutput(query);
+            needFullRender[0] = true;
         }
     }
 
-    private void flushPartialLineOnUi() {
+    private void flushPartialLineToBatch(String query, StringBuilder batchAppend) {
         if (!hasPartialLine) {
-            appendNewLineOnUi("");
+            appendNewLineToBatch("", query, batchAppend);
         } else {
             hasPartialLine = false;
         }
@@ -1264,10 +1440,19 @@ public class CommandShellActivity extends BaseActivity {
                     fos.write((line + "\n").getBytes());
                 }
             }
-            Extensions.showMessage(this, "Saved to " + logFile.getAbsolutePath());
+            feedback(getString(R.string.logcat_saved_to, logFile.getAbsolutePath()));
         } catch (Exception e) {
-            Extensions.showMessage(this, "Failed to save: " + e.getMessage());
+            feedback(getString(R.string.shell_log_save_failed, e.getMessage()));
         }
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
     }
 
     private void showModeDialog() {
@@ -1391,23 +1576,37 @@ public class CommandShellActivity extends BaseActivity {
         });
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(androidx.appcompat.app.AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void showExamplesDialog() {
         List<CommandEntry> examples = ShellCommandsDb.getPopularExamples();
-        View view = LayoutInflater.from(this).inflate(R.layout.layout_shell_list_dialog, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        View view = LayoutInflater.from(dialogContext).inflate(R.layout.layout_shell_list_dialog, null);
         TextView titleTv = view.findViewById(R.id.title);
         AppCompatImageButton iconIv = view.findViewById(R.id.icon);
         RecyclerView rv = view.findViewById(R.id.recycler_view);
         MaterialButton cancelBtn = view.findViewById(R.id.cancel);
 
+        AppFont.applyTo(titleTv);
         titleTv.setText(R.string.examples);
         iconIv.setImageResource(R.drawable.ic_help);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setView(view)
                 .create();
 
         cancelBtn.setOnClickListener(v -> dialog.dismiss());
-        rv.setLayoutManager(new LinearLayoutManager(this));
+        rv.setLayoutManager(new LinearLayoutManager(dialogContext));
         CommandSuggestionAdapter adapter = new CommandSuggestionAdapter(cmd -> {
             applySuggestedCommand(cmd);
             dialog.dismiss();
@@ -1416,24 +1615,29 @@ public class CommandShellActivity extends BaseActivity {
         rv.setAdapter(adapter);
 
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     private void showListDialog(String title, int iconRes, List<String> items, DialogItemCallback callback) {
-        View view = LayoutInflater.from(this).inflate(R.layout.layout_shell_list_dialog, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        View view = LayoutInflater.from(dialogContext).inflate(R.layout.layout_shell_list_dialog, null);
         TextView titleTv = view.findViewById(R.id.title);
         AppCompatImageButton iconIv = view.findViewById(R.id.icon);
         RecyclerView rv = view.findViewById(R.id.recycler_view);
         MaterialButton cancelBtn = view.findViewById(R.id.cancel);
 
+        AppFont.applyTo(titleTv);
         titleTv.setText(title);
         iconIv.setImageResource(iconRes);
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setView(view)
                 .create();
 
         cancelBtn.setOnClickListener(v -> dialog.dismiss());
-        rv.setLayoutManager(new LinearLayoutManager(this));
+        rv.setLayoutManager(new LinearLayoutManager(dialogContext));
 
         ListDialogAdapter adapter = new ListDialogAdapter(items, new ListDialogAdapter.Listener() {
             @Override
@@ -1450,6 +1654,8 @@ public class CommandShellActivity extends BaseActivity {
         });
         rv.setAdapter(adapter);
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
     }
 
     private interface DialogItemCallback {
@@ -1543,17 +1749,16 @@ public class CommandShellActivity extends BaseActivity {
     private void onFileClicked(File file) {
         String name = file.getName().toLowerCase(Locale.ROOT);
         if (name.endsWith(".sh") || name.endsWith(".bash") || !file.getName().contains(".")) {
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.run_script)
                     .setMessage(getString(R.string.run_script_confirm, file.getAbsolutePath()))
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.run_script, (d, w) -> {
                         tabLayout.selectTab(tabLayout.getTabAt(0));
                         executeCommand("sh " + ShellQuote.escapeShellArg(file.getAbsolutePath()));
-                    })
-                    .show();
+                    })));
         } else {
-            Extensions.showMessage(this, file.getName());
+            feedback( file.getName());
         }
     }
 
@@ -2054,8 +2259,7 @@ public class CommandShellActivity extends BaseActivity {
                     boolean readable = new File(TerminalKeyMapper.LOCAL_TMP_DIR).canRead();
                     AppExecutors.runOnUiIfAlive(this, () -> {
                         if (!privileged && !readable) {
-                            MpFeedback.show(this,
-                                    getString(R.string.shell_tmp_requires_privilege), null);
+                            feedback(R.string.shell_tmp_requires_privilege);
                             return;
                         }
                         currentDirectoryPath = TerminalKeyMapper.LOCAL_TMP_DIR;
@@ -2209,10 +2413,10 @@ public class CommandShellActivity extends BaseActivity {
                 if (editable != null) commandEdit.setSelection(editable.length());
                 break;
             case PGUP:
-                if (outputVerticalScroll != null) outputVerticalScroll.pageScroll(View.FOCUS_UP);
+                scrollOutputByPage(-1);
                 break;
             case PGDN:
-                if (outputVerticalScroll != null) outputVerticalScroll.pageScroll(View.FOCUS_DOWN);
+                scrollOutputByPage(1);
                 break;
             default:
                 break;
@@ -2264,7 +2468,7 @@ public class CommandShellActivity extends BaseActivity {
         try {
             getPackageManager().getPackageInfo(TerminalKeyMapper.TERMUX_PACKAGE, 0);
         } catch (Exception e) {
-            MpFeedback.show(this, getString(R.string.shell_termux_not_installed), null);
+            feedback(R.string.shell_termux_not_installed);
             return;
         }
         String cmd = getEnteredCommand();
@@ -2279,7 +2483,7 @@ public class CommandShellActivity extends BaseActivity {
             ActivityCompat.requestPermissions(this,
                     new String[]{"com.termux.permission.RUN_COMMAND"},
                     REQUEST_CODE_TERMUX_PERMISSION);
-            MpFeedback.show(this, getString(R.string.shell_termux_permission_requested), null);
+            feedback(R.string.shell_termux_permission_requested);
             return;
         }
         dispatchTermuxCommand(cmd);
@@ -2301,10 +2505,9 @@ public class CommandShellActivity extends BaseActivity {
         intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
         try {
             ContextCompat.startForegroundService(this, intent);
-            MpFeedback.show(this, getString(R.string.shell_termux_dispatched), null);
+            feedback(R.string.shell_termux_dispatched);
         } catch (Exception ex) {
-            MpFeedback.show(this,
-                    getString(R.string.shell_termux_error, ex.getMessage()), null);
+            feedback(getString(R.string.shell_termux_error, ex.getMessage()));
         }
     }
 

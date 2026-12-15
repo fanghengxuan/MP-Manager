@@ -36,6 +36,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.re.diff.FileHexSource;
@@ -49,8 +50,8 @@ import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.util.misc.HexPageCache;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /**
  * Side-by-side hex comparator. Reads two files, aligns them at byte level and
@@ -207,17 +208,17 @@ public class CompareHexActivity extends BaseActivity {
             return;
         }
         progressBar.setVisibility(View.VISIBLE);
-        final ProgressManager progress = new ProgressManager(this, true);
+        final ProgressManager progress = new ProgressManager(this, false);
         // The engine checkpoints this control, so pause/cancel are real.
         progress.setControllable(true);
         progress.setText(getString(R.string.hex_diff_loading));
         progressManager = progress;
         progress.show();
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try (HexSource left = FileHexSource.open(new File(path1));
                  HexSource right = FileHexSource.open(new File(path2))) {
-                HexDiffEngine.Result compared = HexDiffEngine.compare(left, right, progress.control());
+                HexDiffEngine.Result compared = HexDiffEngine.compare(left, right, progress.control(), progress::setBytes);
                 AppExecutors.runOnUiIfAlive(this, () -> install(compared));
             } catch (Exception e) {
                 AppExecutors.runOnUiIfAlive(this, () -> {
@@ -232,10 +233,12 @@ public class CompareHexActivity extends BaseActivity {
                 });
             }
         });
+        progress.bindFuture(future);
     }
 
     private void dismissProgress(ProgressManager progress) {
         if (progressManager == progress) progressManager = null;
+        progress.onFinished();
         progress.dismiss();
     }
 
@@ -368,6 +371,15 @@ public class CompareHexActivity extends BaseActivity {
 
     // ------------------------------------------------------------------ navigation
 
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
+    }
+
     private void setDifferencesOnly(boolean only) {
         if (result == null) return;
         if (!only) {
@@ -382,7 +394,7 @@ public class CompareHexActivity extends BaseActivity {
             if (run.type != HexDiffEngine.TYPE_EQUAL) count += rowsFor(run);
         }
         if (count > MAX_FILTER_ROWS) {
-            Extensions.showMessage(this, R.string.hex_diff_too_many_rows);
+            feedback(R.string.hex_diff_too_many_rows);
             return;
         }
         int[] rows = new int[(int) count];
@@ -514,7 +526,7 @@ public class CompareHexActivity extends BaseActivity {
                     long row = left >= 0 ? rowForOffset(true, left) : -1;
                     if (row < 0 && right >= 0) row = rowForOffset(false, right);
                     if (row < 0) {
-                        Extensions.showMessage(this, R.string.hex_diff_offset_invalid);
+                        feedback(R.string.hex_diff_offset_invalid);
                         return;
                     }
                     scrollToRow(row);

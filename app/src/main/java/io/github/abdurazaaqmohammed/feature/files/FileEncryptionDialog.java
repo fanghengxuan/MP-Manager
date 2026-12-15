@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
@@ -28,8 +29,8 @@ import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /** Password prompts and background worker for the Tools sheet crypto rows. */
 public final class FileEncryptionDialog {
@@ -37,10 +38,20 @@ public final class FileEncryptionDialog {
     private FileEncryptionDialog() {
     }
 
+    private static void feedback(MainActivity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(MainActivity activity, @androidx.annotation.StringRes int resId) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        feedback(activity, activity.getString(resId));
+    }
+
     public static void showEncrypt(MainActivity activity, List<File> files, Runnable onFinished) {
         List<File> targets = regularFiles(files);
         if (targets.isEmpty()) {
-            Extensions.showMessage(activity, R.string.file_tools_no_files);
+            feedback(activity, R.string.file_tools_no_files);
             return;
         }
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity)
@@ -123,7 +134,7 @@ public final class FileEncryptionDialog {
     public static void showDecrypt(MainActivity activity, List<File> files, Runnable onFinished) {
         List<File> targets = regularFiles(files);
         if (targets.isEmpty()) {
-            Extensions.showMessage(activity, R.string.decrypt_none_selected);
+            feedback(activity, R.string.decrypt_none_selected);
             return;
         }
         MaterialAlertDialogBuilder builder = BaseDialog.builder(activity)
@@ -232,40 +243,71 @@ public final class FileEncryptionDialog {
 
     private static void run(MainActivity activity, List<File> files, char[] secret,
                             boolean encrypt, Runnable onFinished) {
-        ProgressManager progress = new ProgressManager(activity, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager progress = new ProgressManager(activity, false)
+                .setOperation(encrypt ? R.string.encrypt_file : R.string.decrypt_file)
+                .setText(activity.getString(
+                        encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
+                        files.isEmpty() ? "" : files.get(0).getName()))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             int done = 0;
             String firstFailure = null;
             try {
-                for (File source : files) {
-                    AppExecutors.runOnUiIfAlive(activity, () -> {
-                        if (progress != null) {
-                            progress.setText(activity.getString(
-                                    encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
-                                    source.getName()));
-                        }
-                    });
+                int total = files.size();
+                progress.setProgress(0, Math.max(1, total));
+                progress.setItems(0, total);
+                for (int i = 0; i < total; i++) {
+                    if (progress.isCancelling() || Thread.currentThread().isInterrupted()) break;
+                    File source = files.get(i);
+                    progress.setText(activity.getString(
+                            encrypt ? R.string.encrypt_in_progress : R.string.decrypt_in_progress,
+                            source.getName()));
+                    File target = null;
                     try {
                         File wanted = encrypt
                                 ? FileEncryptionTool.defaultEncryptedFile(source)
                                 : FileEncryptionTool.defaultDecryptedFile(source);
-                        File target = FileEncryptionTool.uniqueTarget(wanted);
+                        target = FileEncryptionTool.uniqueTarget(wanted);
                         if (encrypt) FileEncryptionTool.encrypt(source, target, secret);
                         else FileEncryptionTool.decrypt(source, target, secret);
+                        if (progress.isCancelling() || Thread.currentThread().isInterrupted()) {
+                            if (target.exists()) target.delete();
+                            break;
+                        }
                         done++;
                     } catch (IOException e) {
+                        if (progress.isCancelling() || Thread.currentThread().isInterrupted()) {
+                            if (target != null && target.exists()) target.delete();
+                            break;
+                        }
                         if (firstFailure == null) firstFailure = e.getMessage();
                     }
+                    progress.setProgress(i + 1, total);
+                    progress.setItems(i + 1, total);
                 }
             } finally {
                 Arrays.fill(secret, '\0');
+                progress.onFinished();
+                progress.dismiss();
             }
             final int succeeded = done;
             final String failure = firstFailure;
             AppExecutors.runOnUiIfAlive(activity, () -> {
-                if (progress != null) progress.dismiss();
+                if (progress.isCancelling()) {
+                    if (succeeded > 0) {
+                        feedback(activity, activity.getString(
+                                encrypt ? R.string.encrypt_done_count : R.string.decrypt_done_count,
+                                succeeded));
+                    } else {
+                        feedback(activity, R.string.op_cancelled);
+                    }
+                    if (succeeded > 0 && onFinished != null) onFinished.run();
+                    return;
+                }
                 if (succeeded > 0) {
-                    Extensions.showMessage(activity, activity.getString(
+                    feedback(activity, activity.getString(
                             encrypt ? R.string.encrypt_done_count : R.string.decrypt_done_count,
                             succeeded));
                 }
@@ -275,11 +317,12 @@ public final class FileEncryptionDialog {
                             ? activity.getString(R.string.decrypt_wrong_password)
                             : activity.getString(encrypt ? R.string.encrypt_failed
                             : R.string.decrypt_failed, failure);
-                    Extensions.showMessage(activity, message);
+                    feedback(activity, message);
                 }
                 if (onFinished != null) onFinished.run();
             });
         });
+        progress.bindFuture(future);
     }
 
     private static List<File> regularFiles(List<File> files) {

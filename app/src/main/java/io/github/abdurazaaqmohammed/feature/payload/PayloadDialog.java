@@ -28,8 +28,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
@@ -42,6 +44,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import io.github.abdurazaaqmohammed.util.text.FileSize;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -54,26 +57,48 @@ public final class PayloadDialog {
     private PayloadDialog() {
     }
 
+    private static void feedback(android.app.Activity activity, CharSequence message) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, activity.findViewById(R.id.bottomBar));
+    }
+
+    private static void feedback(android.app.Activity activity,
+                                 @androidx.annotation.StringRes int resId) {
+        feedback(activity, activity.getString(resId));
+    }
+
     public static void showForPayload(MainActivity context, File payloadFile, boolean pane1) {
         if (payloadFile == null || !payloadFile.isFile()) return;
 
-        ProgressManager pm = new ProgressManager(context, true).show();
+        ProgressManager pm = new ProgressManager(context, true)
+                .setCancellable(true)
+                .setOperation(context.getString(R.string.loading))
+                .setFile(payloadFile.getName())
+                .show();
         pm.setText(context.getString(R.string.extracting));
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 PayloadParser.PayloadInfo info = PayloadParser.parse(payloadFile);
+                if (pm.isCancelling() || Thread.currentThread().isInterrupted()) return;
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    displayDialog(context, payloadFile, info, pane1);
+                    if (!pm.isCancelling()) {
+                        displayDialog(context, payloadFile, info, pane1);
+                    }
                 });
             } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    Extensions.showMessage(context, "Failed to parse payload: " + e.getMessage());
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()
+                        || Thread.currentThread().isInterrupted()) {
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(context, () ->
+                        feedback(context, context.getString(R.string.payload_parse_failed, e.getMessage())));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private static AlertDialog showDialog(MaterialAlertDialogBuilder builder) {
@@ -277,7 +302,7 @@ public final class PayloadDialog {
                         ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cm != null) {
                             cm.setPrimaryClip(ClipData.newPlainText("SHA-256", hash));
-                            Extensions.showMessage(context, R.string.flutter_copied);
+                            feedback(context, R.string.flutter_copied);
                         }
                     }
                 })
@@ -290,27 +315,36 @@ public final class PayloadDialog {
         File outputDir = payloadFile.getParentFile();
         if (outputDir == null) return;
 
-        ProgressManager pm = new ProgressManager(context, true).show();
+        ProgressManager pm = new ProgressManager(context, false)
+                .setControllable(true)
+                .setOperation(context.getString(R.string.extracting))
+                .setFile(entry.getFileName())
+                .show();
         pm.setText(context.getString(R.string.payload_extracting, entry.getFileName()));
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 File extracted = PayloadExtractor.extractPartition(payloadFile, info, entry, outputDir, pm);
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    Extensions.showMessage(context, context.getString(R.string.payload_extract_success, extracted.getName()));
+                    feedback(context, context.getString(R.string.payload_extract_success, extracted.getName()));
                     context.reloadCurrentFolder();
                     if (openInBootInspector && extracted.exists()) {
                         BootInspectManager.openBootImage(context, extracted, pane1);
                     }
                 });
             } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    Extensions.showMessage(context, "Extraction failed: " + e.getMessage());
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(context, () -> feedback(context, R.string.cancelled));
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(context, () ->
+                        feedback(context, context.getString(R.string.payload_extract_failed, e.getMessage())));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private static void extractAllPartitions(MainActivity context, File payloadFile,
@@ -322,33 +356,47 @@ public final class PayloadDialog {
         if (dot != -1) baseName = baseName.substring(0, dot);
         File outputDir = new File(parent, baseName + "_extracted");
 
-        ProgressManager pm = new ProgressManager(context, true).show();
+        ProgressManager pm = new ProgressManager(context, false)
+                .setControllable(true)
+                .setOperation(context.getString(R.string.extracting))
+                .setFile(payloadFile.getName())
+                .show();
         pm.setText("Extracting all partitions…");
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 outputDir.mkdirs();
                 int total = info.partitions.size();
                 for (int i = 0; i < total; i++) {
-                    if (pm.isCancelling()) break;
+                    pm.control().checkpoint();
                     PayloadEntry entry = info.partitions.get(i);
                     final String name = entry.getFileName();
                     final int idx = i + 1;
-                    AppExecutors.runOnUiIfAlive(context, () -> pm.setText("Extracting [" + idx + "/" + total + "] " + name + "…"));
+                    pm.setItems(idx, total);
+                    pm.setFile(name);
+                    pm.setText("Extracting [" + idx + "/" + total + "] " + name + "…");
                     PayloadExtractor.extractPartition(payloadFile, info, entry, outputDir, pm);
                 }
                 AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    Extensions.showMessage(context, context.getString(R.string.payload_extract_all_success, total));
+                    feedback(context, context.getString(R.string.payload_extract_all_success, total));
                     context.reloadCurrentFolder();
                 });
             } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(context, () -> {
-                    pm.dismiss();
-                    Extensions.showMessage(context, "Extraction error: " + e.getMessage());
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(context, () -> {
+                        feedback(context, R.string.cancelled);
+                        context.reloadCurrentFolder();
+                    });
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(context, () ->
+                        feedback(context, context.getString(R.string.payload_extract_error, e.getMessage())));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private static void showPayloadInfo(MainActivity context, File payloadFile,

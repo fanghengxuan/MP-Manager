@@ -141,6 +141,8 @@
     <string name="delete">حذف</string>
     <string name="exit">خروج</string>
     <string name="compile">تجميع (Compile)</string>
+    <string name="compile_resources">تجميع الموارد</string>
+    <string name="compile_smali">تجميع smali</string>
     <string name="preferences">التفضيلات</string>
     <string name="compilation_options">خيارات التجميع</string>
     <string name="dex_version">إصدار Dex</string>
@@ -152,7 +154,6 @@
     <string name="remove_debug_info_local">إزالة معلومات التصحيح .xxx local</string>
     <string name="navigation_drawer_open">فتح قائمة التنقل</string>
     <string name="navigation_drawer_close">إغلاق قائمة التنقل</string>
-    <string name="press_again_msg">اضغط رجوع مرة أخرى للإلغاء</string>
     <string name="press_back_again_to_exit">اضغط رجوع مرة أخرى للخروج</string>
     <string name="error">خطأ</string>
     <string name="error_x">خطأ: %1$s</string>
@@ -287,6 +288,7 @@
     <string name="quick_edit">تعديل سريع</string>
     <string name="compare_apks">مقارنة ملفات APK</string>
     <string name="batch_sign">توقيع جماعي لـ APK</string>
+    <string name="sign_file">توقيع الملف</string>
     <string name="batch_optimize">تحسين جماعي لـ APK</string>
     <string name="batch_install">تثبيت ملفات APK</string>
     <string name="batch_install_confirm_msg">هل تريد تثبيت %1$d ملف(ات) APK المحددة بالتتابع؟</string>
@@ -332,6 +334,12 @@
     <string name="rename_failed">فشلت إعادة التسمية: %1$s</string>
     <string name="renamed_successfully">تمت إعادة التسمية بنجاح</string>
     <string name="deleted_successfully">تم الحذف بنجاح</string>
+    <string name="setedit_added_to_favorites">تمت الإضافة للمفضلة ❤️</string>
+    <string name="setedit_removed_from_favorites">تمت الإزالة من المفضلة</string>
+    <string name="setedit_system_props_cannot_delete">لا يمكن حذف خصائص النظام</string>
+    <string name="command_helper_name_empty">لا يمكن أن يكون الاسم فارغًا</string>
+    <string name="command_helper_template_empty">لا يمكن أن يكون قالب الأمر فارغًا</string>
+    <string name="editor_selection_too_large">التحديد كبير جدًا لإرساله إلى الإضافة</string>
     <string name="delete_failed">فشل الحذف: %1$s</string>
     <string name="uploading">جارٍ رفع %1$s</string>
     <string name="renaming">جارٍ إعادة التسمية…</string>
@@ -377,6 +385,9 @@
     <string name="file_modified">تم تعديل الملف</string>
     <string name="create">إنشاء</string>
     <string name="build_options">خيارات البناء</string>
+    <string name="build_res_engine">مترجم الموارد</string>
+    <string name="build_res_engine_reandroid">REAndroid</string>
+    <string name="build_res_engine_aapt2">AAPT2</string>
     <string name="root_mode_is_disabled">وضع الروت معطل</string>
     <string name="reboot">إعادة التشغيل</string>
     <string name="reboot_recovery">إعادة التشغيل للريكفري (Recovery)</string>
@@ -771,7 +782,6 @@
     <string name="descending">تنازلي</string>
     <string name="select_none">إلغاء التحديد</string>
     <string name="new_key">مفتاح جديد</string>
-    <string name="access_mode">وضع الوصول</string>
     <string name="shizuku_mode">شيزوكو (Shizuku)</string>
     <string name="shizuku_not_running">شيزوكو لا يعمل</string>
     <string name="shizuku_running_no_perm">شيزوكو يعمل، والإذن مفقود</string>
@@ -958,31 +968,18 @@
     <string name="right_menu_hide_headers">إخفاء عناوين القائمة اليمنى</string>
     
     <string name="plugin_create_shortcut">إنشاء اختصار</string>
-    <string name="plugin_expand">توسيع</string>
     <string name="plugin_shortcut_done">تم إرسال طلب الاختصار</string>
     <string name="plugin_shortcut_unsupported">المشغل (Launcher) لا يسمح بالاختصارات</string>
     <string name="plugin_shortcut_old_android">الاختصارات تحتاج إلى أندرويد 8 أو أحدث</string>
     <string name="tools_hub_loading">جارٍ التحميل</string>
     <string name="tools_hub_theme">المظهر</string>
-    <string name="tools_hub_refresh_packs">تحديث الحزم</string>
-    <string name="tools_hub_refreshing">جارٍ تحديث كتالوج الحزم…</string>
-    <string name="tools_hub_updated">تم تحديث الكتالوج</string>
-    <string name="tools_hub_refresh_failed">تعذر التحديث، الاحتفاظ بالكتالوج المخبأ</string>
     <string name="tools_hub_status">الحالة:</string>
     <string name="tools_hub_trusted">موثوق</string>
     <string name="tools_hub_not_trusted">غير موثوق</string>
     <string name="tools_hub_app_info">معلومات التطبيق</string>
     <string name="tools_hub_disable">تعطيل</string>
     <string name="tools_hub_trust">ثقة</string>
-    <string name="tools_hub_tool_packs">حزم الأدوات</string>
-    <string name="tools_hub_remove_msg">إزالة هذه الحزمة وأدواتها الـ %1$d؟</string>
     <string name="tools_hub_remove">إزالة</string>
-    <string name="tools_hub_update">تحديث</string>
-    <string name="tools_hub_open">فتح</string>
-    <string name="tools_hub_get">الحصول</string>
-    <string name="tools_hub_pick_apk">اختيار %1$s.apk</string>
-    <string name="tools_hub_not_apk">ليس ملف APK</string>
-    <string name="tools_hub_installed_toast">تم تثبيت %1$s</string>
     <string name="tools_hub_certificate">الشهادة (SHA-256):</string>
     <string name="tools_hub_cert_unavailable">(غير متوفرة)</string>
     <string name="tool_default_title">أداة</string>
@@ -1506,14 +1503,15 @@
     <string name="last_updated_date">تاريخ آخر تحديث</string>
     <string name="first_install_date">تاريخ أول تثبيت</string>
     <string name="sign_apk">توقيع APK</string>
-    <string name="decompile_reandroid_apkeditor">تفكيك (REAndroid APKEditor)</string>
+    <string name="decompile_aapt2_resources">تفكيك الموارد (AAPT2)</string>
+    <string name="aapt2_decompile_done">تم تفكيك موارد AAPT2 إلى %1$s (%2$d ملف XML)</string>
+    <string name="aapt2_decompile_no_resources">لم يتم العثور على موارد قابلة للتفكيك في هذا الملف</string>
     <string name="optimize_apk">تحسين APK</string>
     <string name="refactor_obfuscated_resource_names">إعادة هيكلة أسماء الموارد المشوشة (Obfuscated)</string>
     <string name="protect_reandroid_apkeditor">حماية (REAndroid APKEditor)</string>
     <string name="clone_apk">استنساخ APK</string>
     <string name="add_toast_dialog">إضافة إشعار Toast / مربع حوار</string>
     <string name="remove_all_toasts">إزالة كافة إشعارات Toasts</string>
-    <string name="remove_signature">إزالة التوقيع</string>
     <string name="signature_health">صحة التوقيع</string>
     <string name="manifest_toggles">مفاتيح تبديل Manifest</string>
     <string name="open_url">فتح الرابط (URL)</string>
@@ -1856,6 +1854,7 @@
     <string name="apk_compare_installed_signer">النسخة المثبَّتة موقَّعة بواسطة %1$s</string>
     <string name="apk_compare_title">تثبيت %1$s؟</string>
     <string name="apk_compare_signature_warning">تحذير: هذا الملف موقَّع بمفتاح مختلف عن التطبيق المثبَّت مسبقًا بنفس اسم الحزمة. إنه ليس تحديثًا لذلك التطبيق. سيرفض أندرويد تثبيته فوقه (INSTALL_FAILED_UPDATE_INCOMPATIBLE) ما لم تزل النسخة الموجودة أولًا — لذا تأكد من ثقتك بهذا الملف قبل القيام بذلك.</string>
+    <string name="apk_compare_downgrade_warning">تحذير: هذا الملف هو إصدار أقدم من التطبيق المثبَّت مسبقًا بنفس اسم الحزمة. سيرفض أندرويد تثبيته فوقه (INSTALL_FAILED_VERSION_DOWNGRADE) ما لم تزل الإصدار الأحدث أولًا أو تستخدم تجاوزًا للرجوع عن التحديث مثل Core Patch.</string>
     <string name="install_core_patch">كيفية تثبيت APK موقَّع بشكل مختلف (Core Patch)</string>
     <string name="install_save_data_failed">تعذَّرت النسخ الاحتياطي لبيانات هذا التطبيق، لذلك لم يُلغَ تثبيته. امنح صلاحية root إذا أردت الحفاظ على البيانات.</string>
     <string name="install_backup_failed">تعذَّر عمل نسخة احتياطية لبيانات هذا التطبيق، لذلك لم يتم إلغاء تثبيته.\n\nالسبب: %1$s</string>
@@ -2163,6 +2162,7 @@
     <string name="compress_single_file_only">%1$s يضغط ملفًا واحدًا في كل مرة — حدد ملفًا واحدًا، أو استخدم صيغة .tar (مثل .tar.zst) لعدة ملفات.</string>
     <string name="deep_optimize_safe_mode">الوضع الآمن (عندما يحل التطبيق الموارد بالاسم، احتفظ بالمدخلات المطابقة لأي سلسلة)</string>
     <string name="out_of_memory_operation">لا توجد ذاكرة حرة كافية لهذه العملية. جرّب ملفًا أصغر، أو أغلق التطبيقات الأخرى وأعد المحاولة.</string>
+    <string name="decompile_oom_tip">نصيحة: غيّر محرك DEX إلى "jf" (baksmali) أو فعّل "الاحتفاظ بـ DEX" من خيارات التفكيك.</string>
     
     <string name="storage_provider_label">MP Manager</string>
     
@@ -2663,6 +2663,7 @@
 <string name="dex_editor">محرر DEX</string>
 <string name="arm64_disassembler">مفكك ARM64</string>
 <string name="boot_image_inspector">فاحص صور البوت</string>
+    <string name="boot_repacked_successfully">تمت إعادة تجميع صورة البوت وتحديثها بنجاح!</string>
 <string name="customize_open_with">ترتيب قائمة فتح بواسطة</string>
 <string name="customize_open_with_hint">اضغط مطولاً للسحب وإعادة الترتيب، أو المس العين للإخفاء والإظهار</string>
 <string name="empty_folder">المجلد فارغ</string>
@@ -3113,5 +3114,17 @@
     <string name="arsc_path_copied">تم نسخ مسار المورد إلى الحافظة.</string>
     <string name="lp_target_compare_arsc_row">صف المورد أو المجلد</string>
     <string name="lp_action_compare_arsc_copy">نسخ المسار الكامل للمورد</string>
+    <string name="dex_settings_input_key">أدخل المفتاح</string>
+    <string name="dex_settings_no_browser">لم يتم العثور على متصفح</string>
+    <string name="dex_settings_set_api_key_first">عيّن مفتاح API أولاً</string>
+    <string name="dex_settings_fetching_models">جارٍ جلب النماذج</string>
+    <string name="dex_settings_no_models_found">لم يتم العثور على نماذج Gemini</string>
+    <string name="dex_settings_models_loaded">تم تحميل %1$d نموذجاً</string>
+    <string name="setedit_key_empty">المفتاح لا يمكن أن يكون فارغاً</string>
+    <string name="editor_no_browser_available">لا يوجد متصفح متاح</string>
+    <string name="dialog_enter_output_path_manually">أدخل مسار مجلد الإخراج يدوياً</string>
+    <string name="signing_key_file_missing">ملف مفتاح التوقيع غير موجود: %1$s. يرجى تحديث المسار من إعدادات التوقيع.</string>
+    <string name="privacy_auditing">جارٍ فحص خصوصية التطبيق…</string>
+    <string name="flutter_extracting_strings">جارٍ استخراج النصوص…</string>
 
 </resources>

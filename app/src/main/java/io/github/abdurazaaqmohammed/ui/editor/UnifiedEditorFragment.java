@@ -7,6 +7,7 @@ import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
 import io.github.abdurazaaqmohammed.feature.editor.ColorPreviewHelper;
 import io.github.abdurazaaqmohammed.feature.editor.ColorPreviewLanguageWrapper;
 import io.github.abdurazaaqmohammed.feature.editor.CustomSyntaxManager;
+import io.github.abdurazaaqmohammed.feature.editor.JsonEditorModePolicy;
 import io.github.abdurazaaqmohammed.feature.editor.SyntaxApplyPolicy;
 import io.github.abdurazaaqmohammed.re.apk.ArscTextActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
@@ -92,7 +93,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.function.Supplier;
 
-import android.zero.studio.widget.editor.symbolinput.BottomBarMigration;
 import com.zerostudio.idea.widget.editor.symbolinput.v2.SymbolDrawerView;
 import com.zerostudio.idea.widget.editor.symbolinput.v2.model.SymbolAction;
 import com.zerostudio.idea.widget.drawer.action.SymbolActionCancellation;
@@ -1696,11 +1696,18 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         super.onDestroyView();
     }
 
+    // Legacy custom action ids persisted in imported symbol data. These
+    // values are storage format (formerly the deleted v1 module's
+    // BottomBarMigration constants) and must not change.
+    private static final int LEGACY_ACTION_SEARCH = 100;
+    private static final int LEGACY_ACTION_FIND_REPLACE = 101;
+    private static final int LEGACY_ACTION_REPLACE_LINE_CLIPBOARD = 102;
+
     private boolean executeBottomBarCustomAction(int actionId, String text, String secondText, String options) {
-        if (editor == null || (!editor.isEditable() && actionId != BottomBarMigration.ACTION_SEARCH)) return false;
+        if (editor == null || (!editor.isEditable() && actionId != LEGACY_ACTION_SEARCH)) return false;
         try {
             switch (actionId) {
-                case BottomBarMigration.ACTION_SEARCH:
+                case LEGACY_ACTION_SEARCH:
                     // The old behavior ran "find next" on an empty searcher, so
                     // with no visible panel and no text it did nothing at all.
                     // First press opens the search panel and focuses the field;
@@ -1720,11 +1727,11 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                         goToMatch(true);
                     }
                     break;
-                case BottomBarMigration.ACTION_FIND_REPLACE:
+                case LEGACY_ACTION_FIND_REPLACE:
                     // Buttons created before the options feature behaved as regex + match case
                     performFindAndReplace(text, secondText, options == null ? "rc" : options);
                     break;
-                case BottomBarMigration.ACTION_REPLACE_LINE_CLIPBOARD: {
+                case LEGACY_ACTION_REPLACE_LINE_CLIPBOARD: {
                     Cursor cursor = editor.getCursor();
                     Content content = editor.getText();
                     int line = cursor.getLeftLine();
@@ -2202,15 +2209,12 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     }
 
     private boolean isJsonEditorMode() {
-        if (isSmali || axml) return false;
-        if ("source.json".equals(syntaxPolicy.requestedScope())) return true;
-        return hasJsonExtension(fileName) || hasJsonExtension(title);
-    }
-
-    private static boolean hasJsonExtension(@Nullable String name) {
-        if (name == null) return false;
-        String lower = name.trim().toLowerCase(Locale.ROOT);
-        return lower.endsWith(".json") || lower.endsWith(".geojson") || lower.endsWith(".har");
+        // Content sniffing keeps the entry available when highlighting fell
+        // back to plain text (large/single-line JSON) or the file has no
+        // .json name (content-provider ids). Only the head is read.
+        CharSequence head = editor != null ? editor.getText() : null;
+        return JsonEditorModePolicy.isJson(isSmali, axml, syntaxPolicy.requestedScope(),
+                fileName, title, head);
     }
 
     private void openJsonTranslationMode() {
@@ -2689,7 +2693,15 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         if (arscResourceSyntax) { applyArscResourceSyntax(); return; }
         String autoScope = resolveAutoScope();
         if (largeFileMode) {
-            if (!hasUltraLongLine && ("source.json".equals(autoScope) || "text.xml".equals(autoScope))) {
+            // JSON keeps its grammar even on one ultra-long (minified) line:
+            // that is the common shape of large JSON files, and dropping to
+            // plain text left them without colors and without translation
+            // mode. Bounded by length so a huge single-line document cannot
+            // stall analysis; XML keeps the stricter long-line exclusion.
+            int docLength = editor != null && editor.getText() != null ? editor.getText().length() : 0;
+            boolean jsonOk = "source.json".equals(autoScope) && docLength <= AUTO_WORD_WRAP_MAX_CHARS;
+            boolean xmlOk = !hasUltraLongLine && "text.xml".equals(autoScope);
+            if (jsonOk || xmlOk) {
                 applySyntax(autoScope);
             } else {
                 applySyntax(null);
@@ -2719,7 +2731,16 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 : null;
         if (customScope != null) return customScope;
         String builtIn = detectScope(targetName);
-        return (builtIn != null && (ctx == null || isBuiltInScopeVisible(ctx, builtIn))) ? builtIn : null;
+        if (builtIn != null && (ctx == null || isBuiltInScopeVisible(ctx, builtIn))) return builtIn;
+        // Name-based detection misses extensionless JSON (content-provider
+        // ids, files renamed without extension): sniff the document head so
+        // such files still get JSON highlighting instead of plain text.
+        if (editor != null && editor.getText() != null
+                && JsonEditorModePolicy.looksLikeJson(editor.getText())
+                && (ctx == null || isBuiltInScopeVisible(ctx, "source.json"))) {
+            return "source.json";
+        }
+        return null;
     }
 
     private static String detectScope(String name) {
@@ -2827,7 +2848,11 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 return;
             case APPLY_PLAIN: {
                 Language plain = new EmptyLanguage();
+                boolean wasEditable = editor.getEditable();
                 editor.setEditorLanguage(plain);
+                // Swapping the language must never change whether the user
+                // can tap into the text; plain mode is still an editor.
+                editor.setEditable(wasEditable);
                 syntaxPolicy.onLanguageApplied(plain, syntaxPolicy.currentGeneration());
                 applySchemePreference();
                 return;
@@ -2866,7 +2891,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                         // The failure is not recorded as an applied request, so the
                         // next trigger retries the (possibly transient) load.
                         Log.e("UnifiedEditor", "Failed to load syntax for scope: " + finalScope);
+                        boolean wasEditable = editor.getEditable();
                         editor.setEditorLanguage(new ColorPreviewLanguageWrapper(new EmptyLanguage(), editor));
+                        editor.setEditable(wasEditable);
                         syntaxPolicy.onLoadFailed(generation);
                         applySchemePreference();
                     }
@@ -2930,7 +2957,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             wrapper.setHighlightSmaliMethods(true);
         }
         syncLanguageTabSize(wrapper, editor.getTabWidth());
+        boolean wasEditable = editor.getEditable();
         editor.setEditorLanguage(wrapper);
+        editor.setEditable(wasEditable);
         // Record what is actually live on the editor so the next applySyntax call
         // can verify it instead of trusting a previously requested scope.
         syntaxPolicy.onLanguageApplied(wrapper, generation);

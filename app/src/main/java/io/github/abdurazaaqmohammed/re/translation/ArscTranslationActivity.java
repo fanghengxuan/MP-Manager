@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -42,12 +43,15 @@ import io.github.abdurazaaqmohammed.re.translation.ArscTranslationEngine.AddConf
 import io.github.abdurazaaqmohammed.re.translation.ArscTranslationEngine.ConfigEntry;
 import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -224,13 +228,23 @@ public class ArscTranslationActivity extends BaseActivity {
     }
 
     private void loadArsc() {
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.loading)
+                .setText(getString(R.string.loading))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 ArscData loaded = ArscData.load(arscFile, apkFile, zipEntryPath);
+                pm.control().checkpoint();
+                pm.setProgress(70, 100);
                 List<ConfigEntry> entries = ArscTranslationEngine.listStringConfigs(loaded.table);
+                pm.setProgress(100, 100);
                 AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
                     data = loaded;
                     if (mySessionId == 0L) {
                         mySessionId = SESSION_SEQ.getAndIncrement();
@@ -248,13 +262,20 @@ public class ArscTranslationActivity extends BaseActivity {
                     }
                 });
             } catch (Exception e) {
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(this, this::finish);
+                    return;
+                }
                 AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
                     new ErrorUtil(this).showError(e);
                     finish();
                 });
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void refreshConfigList() {
@@ -329,6 +350,17 @@ public class ArscTranslationActivity extends BaseActivity {
         return dot > 0 ? name.substring(0, dot) : name;
     }
 
+    // Inflated dialog title/message/buttons bypass the activity inflater's
+    // app-font factory, so apply it explicitly. No-op without a custom font.
+    private static void applyDialogChrome(AlertDialog dialog) {
+        if (dialog == null) return;
+        AppFont.applyTo(dialog.findViewById(androidx.appcompat.R.id.alertTitle));
+        AppFont.applyTo(dialog.findViewById(android.R.id.message));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+        AppFont.applyTo(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+    }
+
     private void showGenerateDictionaryDialog() {
         if (data == null || configs.isEmpty()) {
             feedback(getString(R.string.arsc_translation_no_strings));
@@ -341,7 +373,7 @@ public class ArscTranslationActivity extends BaseActivity {
         }
         final String[] format = {ArscTranslationEngine.FORMAT_MTD};
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = BaseDialog.builder(this)
                 .setTitle(R.string.arsc_generate_dictionary)
                 .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -350,6 +382,7 @@ public class ArscTranslationActivity extends BaseActivity {
                 .create();
         dialog.show();
         DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
 
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             boolean toJson = ArscTranslationEngine.FORMAT_MTD.equals(format[0]);
@@ -394,14 +427,13 @@ public class ArscTranslationActivity extends BaseActivity {
                     a.displayLabel + " -> " + b.displayLabel,
                     b.displayLabel + " -> " + a.displayLabel
             };
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.arsc_generate_dict_direction)
                     .setItems(directions, (d, which) -> {
                         ConfigEntry src = which == 0 ? a : b;
                         performGenerateDictionary(selected, src.qualifiers, format);
                     })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null)));
             return;
         }
         boolean hasDefault = false;
@@ -414,12 +446,11 @@ public class ArscTranslationActivity extends BaseActivity {
         if (selected.size() > 2 && !hasDefault) {
             String[] choices = new String[selected.size()];
             for (int i = 0; i < selected.size(); i++) choices[i] = selected.get(i).displayLabel;
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.arsc_generate_dict_pick_source)
                     .setItems(choices, (d, which) ->
                             performGenerateDictionary(selected, selected.get(which).qualifiers, format))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null)));
             return;
         }
         performGenerateDictionary(selected, null, format);
@@ -438,9 +469,16 @@ public class ArscTranslationActivity extends BaseActivity {
         for (ConfigEntry c : selected) qualifiers.add(c.qualifiers);
         String pkgName = selected.get(0).packageName;
 
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.loading))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.setProgress(10, 100);
                 File out = ArscTranslationEngine.generateDictionaryFile(
                         data.table,
                         pkgName,
@@ -449,17 +487,20 @@ public class ArscTranslationActivity extends BaseActivity {
                         sourceQualifierOverride,
                         dir,
                         format);
-                AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
-                    feedback(getString(R.string.translation_dictionary_saved, out.getName()));
-                });
+                pm.setProgress(100, 100);
+                if (pm.isCancelling()) return;
+                AppExecutors.runOnUiIfAlive(this, () ->
+                        feedback(getString(R.string.translation_dictionary_saved, out.getName())));
             } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
-                    feedback(String.valueOf(e.getMessage()));
-                });
+                if (pm.isCancelling() || Thread.currentThread().isInterrupted()) return;
+                AppExecutors.runOnUiIfAlive(this, () ->
+                        feedback(String.valueOf(e.getMessage())));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void showAddLanguageDialog() {
@@ -470,11 +511,10 @@ public class ArscTranslationActivity extends BaseActivity {
         }
         if (pkgs.size() > 1) {
             String[] pkgList = pkgs.toArray(new String[0]);
-            new MaterialAlertDialogBuilder(this)
+            applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                     .setTitle(R.string.arsc_add_language)
                     .setItems(pkgList, (d, which) -> promptAddLanguageForPackage(pkgList[which]))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                    .setNegativeButton(android.R.string.cancel, null)));
         } else {
             String singlePkg = pkgs.isEmpty() ? null : pkgs.iterator().next();
             promptAddLanguageForPackage(singlePkg);
@@ -482,15 +522,19 @@ public class ArscTranslationActivity extends BaseActivity {
     }
 
     private void promptAddLanguageForPackage(@Nullable String targetPkg) {
-        EditText input = new EditText(this);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
+        android.content.Context dialogContext = builder.getContext();
+        EditText input = new EditText(dialogContext);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        AlertDialog dialog = builder
                 .setTitle(R.string.arsc_add_language)
-                .setView(UiFields.wrap(this, input, getString(R.string.arsc_add_language_hint), 16))
+                .setView(UiFields.wrap(dialogContext, input, getString(R.string.arsc_add_language_hint), 16))
                 .setPositiveButton(android.R.string.ok, null)
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
+        applyDialogChrome(dialog);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String raw = input.getText() == null ? "" : input.getText().toString().trim();
             if (raw.isEmpty()) {
@@ -519,12 +563,20 @@ public class ArscTranslationActivity extends BaseActivity {
 
     private void saveArsc(@Nullable Runnable onDone) {
         if (data == null) return;
-        ProgressManager pm = new ProgressManager(this, true).show();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(this, false)
+                .setOperation(R.string.saving)
+                .setText(getString(R.string.saving))
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
+                pm.control().checkpoint();
+                pm.setProgress(10, 100);
                 data.save();
+                pm.setProgress(100, 100);
                 AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
                     dirty = false;
                     savedThisSession = true;
                     refreshConfigList();
@@ -533,12 +585,17 @@ public class ArscTranslationActivity extends BaseActivity {
                     if (onDone != null) onDone.run();
                 });
             } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(this, () -> {
-                    pm.dismiss();
-                    new ErrorUtil(this).showError(e);
-                });
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    AppExecutors.runOnUiIfAlive(this, () -> feedback(getString(R.string.cancelled)));
+                    return;
+                }
+                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     private void confirmExit() {
@@ -546,12 +603,12 @@ public class ArscTranslationActivity extends BaseActivity {
             finishWithApkResult();
             return;
         }
-        DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
+        applyDialogChrome(DialogUtil.showHorizontal(BaseDialog.builder(this)
                 .setTitle(R.string.unsaved_changes)
                 .setMessage(R.string.save_before_exit)
                 .setPositiveButton(R.string.save, (d, w) -> saveArsc(this::finishWithApkResult))
                 .setNegativeButton(R.string.discard, (d, w) -> finishWithApkResult())
-                .setNeutralButton(android.R.string.cancel, null));
+                .setNeutralButton(android.R.string.cancel, null)));
     }
 
     private void finishWithApkResult() {

@@ -17,10 +17,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
-import android.widget.Toast;
-
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.TooltipCompat;
@@ -38,8 +35,10 @@ import java.util.Locale;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryDropdown;
 import io.github.abdurazaaqmohammed.data.prefs.SearchHistoryHelper;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.rosemoe.sora.event.ClickEvent;
 import io.github.rosemoe.sora.event.ContentChangeEvent;
 import io.github.rosemoe.sora.event.ScrollEvent;
@@ -186,10 +185,28 @@ public final class LiveCodeEditor {
             String msg = stateManager.isReadOnlyProject()
                     ? context.getString(R.string.wp_lc_readonly_notice)
                     : context.getString(R.string.wp_lc_workspace_help_msg);
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
+            feedback(msg);
         });
 
         setupSearchInput();
+    }
+
+    // The LiveReload layout has no bottom bar, so feedback is unanchored.
+    // The root context is the hosting activity; unwrap defensively and
+    // stay silent when no live activity can be resolved.
+    private void feedback(CharSequence message) {
+        Activity activity = asActivity(context);
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        MpFeedback.show(activity, message, null);
+    }
+
+    private static Activity asActivity(Context context) {
+        Context current = context;
+        while (current instanceof android.content.ContextWrapper wrapper) {
+            if (current instanceof Activity activity) return activity;
+            current = wrapper.getBaseContext();
+        }
+        return current instanceof Activity activity ? activity : null;
     }
 
     public void setListener(EditorEventsListener listener) {
@@ -824,16 +841,16 @@ public final class LiveCodeEditor {
     }
 
     private void showOverflowMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(context, anchor);
-        menu.getMenu().add(0, 1, 0, R.string.wp_lc_save_file);
-        menu.getMenu().add(0, 2, 1, R.string.wp_lc_save_all);
-        menu.getMenu().add(0, 3, 2, R.string.wp_lc_format_code);
-        menu.getMenu().add(0, 4, 3, R.string.wp_lc_toggle_wrap)
-                .setCheckable(true)
-                .setChecked(stateManager.isWordWrapEnabled());
-        menu.getMenu().add(0, 5, 4, R.string.undo);
-        menu.getMenu().add(0, 6, 5, R.string.redo);
-        menu.setOnMenuItemClickListener(item -> {
+        PopupMenus.show(anchor, menu -> {
+            menu.add(0, 1, 0, R.string.wp_lc_save_file);
+            menu.add(0, 2, 1, R.string.wp_lc_save_all);
+            menu.add(0, 3, 2, R.string.wp_lc_format_code);
+            menu.add(0, 4, 3, R.string.wp_lc_toggle_wrap)
+                    .setCheckable(true)
+                    .setChecked(stateManager.isWordWrapEnabled());
+            menu.add(0, 5, 4, R.string.undo);
+            menu.add(0, 6, 5, R.string.redo);
+        }, item -> {
             switch (item.getItemId()) {
                 case 1 -> { if (listener != null) listener.onSaveActiveRequested(); return true; }
                 case 2 -> { if (listener != null) listener.onSaveAllRequested(); return true; }
@@ -861,7 +878,6 @@ public final class LiveCodeEditor {
                 default -> { return false; }
             }
         });
-        menu.show();
     }
 
     private void autoIndentActiveCode() {

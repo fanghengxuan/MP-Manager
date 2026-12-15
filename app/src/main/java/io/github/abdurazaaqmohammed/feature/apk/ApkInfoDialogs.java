@@ -54,6 +54,7 @@ import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import java.util.concurrent.Future;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 
@@ -355,23 +356,50 @@ public class ApkInfoDialogs {
                     boolean injectProvider = providerBox.isChecked();
                     SignWrapper[] wrapper = new SignWrapper[1];
                     Runnable doPatch = () -> {
-                        ProgressManager pm = new ProgressManager(context, true).show();
+                        ProgressManager pm = new ProgressManager(context, false)
+                                .setOperation(R.string.loading)
+                                .setFile(file.getName())
+                                .setProgress(0, 100)
+                                .setCancellable(true)
+                                .setHideable(true)
+                                .show();
                         APKLogger logger = pm.getLogger();
-                        AppExecutors.io().execute(() -> {
+                        Future<?> future = AppExecutors.io().submit(() -> {
+                            File out = null;
                             try {
-                                File out = Il2CppDumperUtil.patchApk(context, file, chosen,
+                                pm.control().checkpoint();
+                                pm.setProgress(15, 100);
+                                out = Il2CppDumperUtil.patchApk(context, file, chosen,
                                         target[0], injectProvider, logger);
-                                if (sign[0]) wrapper[0].signApk(out);
-                                pm.dismiss();
+                                pm.control().checkpoint();
+                                pm.setProgress(sign[0] ? 65 : 100, 100);
+                                if (sign[0]) wrapper[0].signApk(out, pm, 65, 100);
+                                File finalOut = out;
                                 AppExecutors.runOnUiIfAlive(context, () -> {
-                                    feedback(context.getString(R.string.il2cpp_done, out.getName()));
+                                    feedback(context.getString(R.string.il2cpp_done, finalOut.getName()));
                                     context.refreshAllPanes();
                                 });
+                            } catch (OutOfMemoryError oom) {
+                                if (out != null) //noinspection ResultOfMethodCallIgnored
+                                    out.delete();
+                                System.gc();
+                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(
+                                        new OutOfMemoryError(context.getString(R.string.out_of_memory_operation))));
                             } catch (Exception e) {
-                                pm.dismiss();
+                                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                    if (out != null) //noinspection ResultOfMethodCallIgnored
+                                        out.delete();
+                                    AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.cancelled)));
+                                    return;
+                                }
                                 new ErrorUtil(context).showError(e);
+                            } finally {
+                                logger.close();
+                                pm.onFinished();
+                                pm.dismiss();
                             }
                         });
+                        pm.bindFuture(future);
                     };
                     if (sign[0]) SignWrapper.requireAuth(context, sw -> {
                         wrapper[0] = sw;
@@ -500,35 +528,63 @@ public class ApkInfoDialogs {
                     }
                     SignWrapper[] wrapper = new SignWrapper[1];
                     Runnable doPatch = () -> {
-                        ProgressManager pm = new ProgressManager(context, true).show();
+                        ProgressManager pm = new ProgressManager(context, false)
+                                .setOperation(R.string.loading)
+                                .setFile(file.getName())
+                                .setProgress(0, 100)
+                                .setCancellable(true)
+                                .setHideable(true)
+                                .show();
                         APKLogger logger = pm.getLogger();
-                        AppExecutors.io().execute(() -> {
+                        Future<?> future = AppExecutors.io().submit(() -> {
                             File workDir = new File(context.getCacheDir(),
                                     "libpatch_" + System.currentTimeMillis());
+                            File out = null;
                             try {
+                                pm.control().checkpoint();
+                                pm.setProgress(10, 100);
                                 workDir.mkdirs();
                                 logger.logMessage("Patching " + entry);
                                 byte[] so = FastDexPatch.readDexBytes(file, entry);
+                                pm.control().checkpoint();
                                 NativeLibPatcher.patch(so, entry, NativeLibPatcher.parseOffsets(raw));
                                 File patchedSo = new File(workDir, new File(entry).getName());
                                 try (FileOutputStream fos = new FileOutputStream(patchedSo)) {
                                     fos.write(so);
                                 }
+                                pm.setProgress(35, 100);
+                                pm.control().checkpoint();
                                 Map<String, File> replacements = new LinkedHashMap<>();
                                 replacements.put(entry, patchedSo);
-                                File out = FileUtils.getUnusedFile(new File(file.getParentFile(),
+                                out = FileUtils.getUnusedFile(new File(file.getParentFile(),
                                         FilenameUtils.getBaseName(file.getName()) + "_libpatched.apk"));
                                 ApkZipAlignUtil.rebuildApk(file, out, replacements, null, null, null);
-                                if (sign[0]) wrapper[0].signApk(out);
-                                pm.dismiss();
+                                pm.setProgress(sign[0] ? 65 : 100, 100);
+                                pm.control().checkpoint();
+                                if (sign[0]) wrapper[0].signApk(out, pm, 65, 100);
+                                File finalOut = out;
                                 AppExecutors.runOnUiIfAlive(context, () -> {
-                                    feedback(context.getString(R.string.libpatcher_done, entry, out.getName()));
+                                    feedback(context.getString(R.string.libpatcher_done, entry, finalOut.getName()));
                                     context.refreshAllPanes();
                                 });
+                            } catch (OutOfMemoryError oom) {
+                                if (out != null) //noinspection ResultOfMethodCallIgnored
+                                    out.delete();
+                                System.gc();
+                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(
+                                        new OutOfMemoryError(context.getString(R.string.out_of_memory_operation))));
                             } catch (Exception e) {
-                                pm.dismiss();
+                                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                    if (out != null) //noinspection ResultOfMethodCallIgnored
+                                        out.delete();
+                                    AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.cancelled)));
+                                    return;
+                                }
                                 new ErrorUtil(context).showError(e);
                             } finally {
+                                logger.close();
+                                pm.onFinished();
+                                pm.dismiss();
                                 File[] files = workDir.listFiles();
                                 if (files != null) for (File f : files) //noinspection ResultOfMethodCallIgnored
                                     f.delete();
@@ -536,6 +592,7 @@ public class ApkInfoDialogs {
                                 workDir.delete();
                             }
                         });
+                        pm.bindFuture(future);
                     };
                     if (sign[0]) SignWrapper.requireAuth(context, sw -> {
                         wrapper[0] = sw;
@@ -577,16 +634,25 @@ public class ApkInfoDialogs {
             feedback(context.getString(R.string.resguard_mapping_missing));
             return false;
         }
-        ProgressManager pm = new ProgressManager(context, true).show();
-        APKLogger logger = pm.getLogger();
-        AppExecutors.io().execute(() -> {
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.loading)
+                .setFile(file.getName())
+                .setProgress(0, 100)
+                .setCancellable(true)
+                .setHideable(true)
+                .show();
+        APKLogger logger = pm.getLogger(15, 95);
+        Future<?> future = AppExecutors.io().submit(() -> {
+            boolean existedBefore = outputFile.exists();
             try {
+                pm.control().checkpoint();
+                pm.setProgress(15, 100);
                 if (obfuscate) {
                     io.github.abdurazaaqmohammed.re.apk.ResGuardObfuscator.ObfuscationReport report = obfuscateResourceNames(
                             file, outputFile, prefix, clean, force, logger);
+                    pm.control().checkpoint();
+                    pm.setProgress(100, 100);
                     File mappingFile = mappingFileFor(outputFile);
-                    logger.close();
-                    pm.dismiss();
                     AppExecutors.runOnUiIfAlive(context, () -> {
                         feedback(context.getString(
                                 R.string.resguard_obfuscated, fileName,
@@ -597,8 +663,8 @@ public class ApkInfoDialogs {
                 } else if (restore) {
                     int restored = restoreResourceNames(file, outputFile,
                             new File(chosenMapping), clean, force, logger);
-                    logger.close();
-                    pm.dismiss();
+                    pm.control().checkpoint();
+                    pm.setProgress(100, 100);
                     AppExecutors.runOnUiIfAlive(context, () -> {
                         feedback(context.getString(
                                 R.string.resguard_restored, fileName, restored));
@@ -617,19 +683,37 @@ public class ApkInfoDialogs {
                     String pXmlFilePath = publicXmlPath[0];
                     if (!TextUtils.isEmpty(pXmlFilePath)) options.publicXml = new File(pXmlFilePath);
                     options.newCommandExecutor(logger).runCommand();
-                    logger.close();
-                    pm.dismiss();
+                    pm.setProgress(100, 100);
                     AppExecutors.runOnUiIfAlive(context, () -> {
                         feedback(context.getString(R.string.refactored, fileName));
                         context.refreshAllPanes();
                     });
                 }
+            } catch (OutOfMemoryError oom) {
+                if (!existedBefore) //noinspection ResultOfMethodCallIgnored
+                    outputFile.delete();
+                System.gc();
+                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(
+                        new OutOfMemoryError(context.getString(R.string.out_of_memory_operation))));
             } catch (Exception e) {
-                pm.dismiss();
+                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                    if (!existedBefore) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outputFile.delete();
+                        if (obfuscate) //noinspection ResultOfMethodCallIgnored
+                            mappingFileFor(outputFile).delete();
+                    }
+                    AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.cancelled)));
+                    return;
+                }
                 AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+            } finally {
                 logger.close();
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
         return true;
     }
 
@@ -950,31 +1034,58 @@ public class ApkInfoDialogs {
                         options.dexLevel = settings.getInt("dexLevel", 0);
                         options.force = settings.getBoolean("flagForce", false);
                         options.outputFile = options.generateOutputFromInput(file);
-                        ProgressManager pm = new ProgressManager(context, true).show();
+                        ProgressManager pm = new ProgressManager(context, false)
+                                .setOperation(R.string.loading)
+                                .setFile(file.getName())
+                                .setProgress(0, 100)
+                                .setCancellable(true)
+                                .setHideable(true)
+                                .show();
                         APKLogger logger = pm.getLogger();
-                        AppExecutors.io().execute(() -> {
+                        Future<?> future = AppExecutors.io().submit(() -> {
+                            boolean existedBefore = options.outputFile != null && options.outputFile.exists();
                             try {
-                                if (!options.force && options.outputFile != null && options.outputFile.exists()) {
+                                pm.control().checkpoint();
+                                if (!options.force && existedBefore) {
                                     throw new IOException("Output file already exists: " + options.outputFile.getName());
                                 }
                                 options.validateValues();
                                 options.newCommandExecutor(logger).runCommand();
-                                logger.close();
-                                pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
                                     try { dialog2.dismiss(); } catch (Exception ignored) {}
                                     feedback(context.rss.getString(R.string.protectd));
                                     context.refreshAllPanes();
                                 });
+                            } catch (OutOfMemoryError oom) {
+                                if (!existedBefore && options.outputFile != null) //noinspection ResultOfMethodCallIgnored
+                                    options.outputFile.delete();
+                                System.gc();
+                                AppExecutors.runOnUiIfAlive(context, () -> {
+                                    try { dialog2.dismiss(); } catch (Exception ignored) {}
+                                    new ErrorUtil(context).showError(
+                                            new OutOfMemoryError(context.getString(R.string.out_of_memory_operation)));
+                                });
                             } catch (Exception e) {
-                                pm.dismiss();
+                                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                    if (!existedBefore && options.outputFile != null) //noinspection ResultOfMethodCallIgnored
+                                        options.outputFile.delete();
+                                    AppExecutors.runOnUiIfAlive(context, () -> {
+                                        try { dialog2.dismiss(); } catch (Exception ignored) {}
+                                        feedback(context.getString(R.string.cancelled));
+                                    });
+                                    return;
+                                }
                                 AppExecutors.runOnUiIfAlive(context, () -> {
                                     try { dialog2.dismiss(); } catch (Exception ignored) {}
                                     new ErrorUtil(context).showError(e);
                                 });
+                            } finally {
                                 logger.close();
+                                pm.onFinished();
+                                pm.dismiss();
                             }
                         });
+                        pm.bindFuture(future);
                     }).create());
         } else if (ApkMoreMenuOrder.CLONE.equals(actionId)) {
             MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
@@ -1005,31 +1116,57 @@ public class ApkInfoDialogs {
                         }
                         SignWrapper[] wrapper = new SignWrapper[1];
                         Runnable doClone = () -> {
-                            ProgressManager pm = new ProgressManager(context, false).show();
+                            ProgressManager pm = new ProgressManager(context, false)
+                                    .setOperation(R.string.clone)
+                                    .setFile(file.getName())
+                                    .setProgress(0, 100)
+                                    .setCancellable(true)
+                                    .setHideable(true)
+                                    .show();
                             APKLogger logger = pm.getLogger();
-                            AppExecutors.io().execute(() -> {
+                            Future<?> future = AppExecutors.io().submit(() -> {
                                 ApkCloner apkCloner = new ApkCloner(context, new ApkCloner.ApkClonerCallBack() {
                                     @Override public void onMessage(String msg) { logger.logMessage(msg); }
-                                    @Override public void onProgress(int progress, int total) { pm.setProgress(progress, total); }
+                                    @Override public void onProgress(int progress, int total) {
+                                        pm.control().checkpoint();
+                                        pm.setScaledProgress(progress, total, 0, sign[0] ? 75 : 100);
+                                    }
                                 });
                                 apkCloner.setPath(filePath, pkgNameFromApk, pkgNameInput);
+                                File cloned = new File(apkCloner.getOutApk());
                                 try {
+                                    pm.control().checkpoint();
                                     apkCloner.processApk();
-                                    File cloned = new File(apkCloner.getOutApk());
+                                    pm.control().checkpoint();
                                     if (sign[0]) {
-                                        wrapper[0].signApk(cloned);
+                                        wrapper[0].signApk(cloned, pm, 75, 100);
                                     }
-                                    pm.dismiss();
                                     AppExecutors.runOnUiIfAlive(context, () -> {
                                         MpFeedback.show(context, context.getString(R.string.saved) + " " + cloned.getName(),
                                                 context.findViewById(R.id.bottomBar));
                                         context.refreshAllPanes();
                                     });
+                                } catch (OutOfMemoryError oom) {
+                                    //noinspection ResultOfMethodCallIgnored
+                                    cloned.delete();
+                                    System.gc();
+                                    AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(
+                                            new OutOfMemoryError(context.getString(R.string.out_of_memory_operation))));
                                 } catch (Exception e) {
-                                    pm.dismiss();
+                                    if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                        //noinspection ResultOfMethodCallIgnored
+                                        cloned.delete();
+                                        AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.cancelled)));
+                                        return;
+                                    }
                                     AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                } finally {
+                                    logger.close();
+                                    pm.onFinished();
+                                    pm.dismiss();
                                 }
                             });
+                            pm.bindFuture(future);
                         };
                         if (sign[0]) SignWrapper.requireAuth(context, sw -> {
                             wrapper[0] = sw;
@@ -1046,8 +1183,6 @@ public class ApkInfoDialogs {
             overlay.showRemoveAllToastsDialog(file);
         } else if (ApkMoreMenuOrder.LOG_INJECT.equals(actionId)) {
             LogInjectionDialog.show(context, file);
-        } else if (ApkMoreMenuOrder.REMOVE_SIG.equals(actionId)) {
-            signatures.removeSignature(file);
         } else if (ApkMoreMenuOrder.SIG_HEALTH.equals(actionId)) {
             signatures.showSignatureHealthDialog(file);
         } else if (ApkMoreMenuOrder.MANIFEST_TOGGLES.equals(actionId)) {
@@ -1182,15 +1317,33 @@ public class ApkInfoDialogs {
                                                     final String m = msg;
                                                     File finalOutFile = outFile;
                                                     SignWrapper.requireAuth(context, sw -> {
-                                                        try {
-                                                            sw.signApk(finalOutFile);
-                                                            feedback(m);
-                                                        } catch (Exception e) {
-                                                            new ErrorUtil(context).showError(e);
-                                                        } finally {
-                                                            context.refreshAllPanes();
-                                                        }
-                                                    });
+                                                        ProgressManager pm = new ProgressManager(context, false)
+                                                                .setOperation(R.string.signing_card)
+                                                                .setFile(finalOutFile.getName())
+                                                                .setText(context.rss.getString(R.string.signing, finalOutFile.getName()))
+                                                                .setCancellable(true)
+                                                                .setHideable(false)
+                                                                .show();
+                                                        Future<?> future = AppExecutors.io().submit(() -> {
+                                                            try {
+                                                                sw.signApk(finalOutFile, pm, 0, 100);
+                                                                AppExecutors.runOnUiIfAlive(context, () -> feedback(m));
+                                                            } catch (Exception e) {
+                                                                if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                                                                    AppExecutors.runOnUiIfAlive(context,
+                                                                            () -> feedback(context.rss.getString(R.string.cancelled)));
+                                                                } else {
+                                                                    AppExecutors.runOnUiIfAlive(context,
+                                                                            () -> new ErrorUtil(context).showError(e));
+                                                                }
+                                                            } finally {
+                                                                pm.onFinished();
+                                                                pm.dismiss();
+                                                                AppExecutors.runOnUiIfAlive(context, context::refreshAllPanes);
+                                                            }
+                                                        });
+                                                        pm.bindFuture(future);
+                                                    }, () -> AppExecutors.runOnUiIfAlive(context, context::refreshAllPanes));
                                                 } else {
                                                     feedback(msg);
                                                     context.refreshAllPanes();
@@ -1232,7 +1385,8 @@ public class ApkInfoDialogs {
                                         signing.setChecked(selectedSign[0]);
                                         signing.setOnCheckedChangeListener((bv, v) -> selectedSign[0] = v);
                                         box.addView(signing);
-                                        new MaterialAlertDialogBuilder(context)
+                                        applyBodyChrome(box);
+                                        applyChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                                                 .setTitle(found.plugin.label != null ? String.valueOf(found.plugin.label) : found.title)
                                                 .setView(box)
                                                 .setOnCancelListener(d -> { try { staged.delete(); } catch (Exception ignored) {} })
@@ -1243,8 +1397,7 @@ public class ApkInfoDialogs {
                                                     if (ch >= 0 && ch < choiceIds.size()) extIntent.putExtra("method", choiceIds.get(ch));
                                                     extIntent.putExtra("sign", selectedSign[0]);
                                                     context.launchExternalApk(extIntent, runPlugin);
-                                                })
-                                                .show();
+                                                })));
                                     }
                                 }, () -> { try { staged.delete(); } catch (Exception ignored) {} });
                     } catch (Exception e2) {
@@ -1264,49 +1417,72 @@ public class ApkInfoDialogs {
         String baseName = fileName.replaceFirst("\\.[^.]+$", "");
         io.github.abdurazaaqmohammed.re.api.ReGateway reGateway = io.github.abdurazaaqmohammed.re.api.ReGatewayHolder.gateway();
         io.github.abdurazaaqmohammed.re.api.ReGateway.DexPreExtractHandle session = reGateway.preExtractAllDex(context, file, false);
-        ProgressManager pm = new ProgressManager(context, true);
-        pm.show();
-        pm.setText(context.getString(R.string.loading));
+        ProgressManager pm = new ProgressManager(context, false)
+                .setOperation(R.string.decompile)
+                .setText(context.getString(R.string.loading))
+                .setCancellable(true)
+                .setHideable(false)
+                .show();
 
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
-                session.await();
-            } catch (InterruptedException e) {
-                return;
-            }
-            AppExecutors.runOnUiIfAlive(context, pm::dismiss);
-            if (session.error() != null) {
-                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(session.error()));
-                return;
-            }
-            List<File> dexFiles = new ArrayList<>();
-            ArrayList<String> dexPaths = new ArrayList<>();
-            try {
-                List<String> names = DexTools.listAllDexNames(file);
-                for (String name : names) {
-                    File f = new File(session.outputDir(), name);
-                    dexFiles.add(f);
-                    dexPaths.add(f.getAbsolutePath());
-                }
-            } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
-                return;
-            }
-
-            if (dexFiles.isEmpty()) {
-                AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.no_files_found)));
-                return;
-            }
-
-            AppExecutors.runOnUiIfAlive(context, () -> JadxDecompileHelper.promptDecompileAction(
-                    context, dexFiles, file, baseName,
-                    () -> {
-                        io.github.abdurazaaqmohammed.re.api.DexToolsFacade dexTools = io.github.abdurazaaqmohammed.re.api.ReGatewayHolder.gateway()
-                                .newDexTools(context, context, pane1, null);
-                        dexTools.openDexPlusFiles(dexPaths, null, file, "classes.dex", true);
+                try {
+                    while (!session.await(60, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        if (pm.isCancelling() || Thread.currentThread().isInterrupted()) return;
+                        int tot = session.total();
+                        if (tot > 0) {
+                            int ext = Math.min(session.extracted(), tot);
+                            pm.setProgress(ext, tot);
+                            pm.setItems(ext, tot);
+                        }
                     }
-            ));
+                    int finalTot = session.total();
+                    if (finalTot > 0) {
+                        pm.setProgress(finalTot, finalTot);
+                        pm.setItems(finalTot, finalTot);
+                    }
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (pm.isCancelling()) return;
+                if (session.error() != null) {
+                    AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(session.error()));
+                    return;
+                }
+                List<File> dexFiles = new ArrayList<>();
+                ArrayList<String> dexPaths = new ArrayList<>();
+                try {
+                    List<String> names = DexTools.listAllDexNames(file);
+                    for (String name : names) {
+                        File f = new File(session.outputDir(), name);
+                        dexFiles.add(f);
+                        dexPaths.add(f.getAbsolutePath());
+                    }
+                } catch (Exception e) {
+                    AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                    return;
+                }
+
+                if (dexFiles.isEmpty()) {
+                    AppExecutors.runOnUiIfAlive(context, () -> feedback(context.getString(R.string.no_files_found)));
+                    return;
+                }
+
+                if (pm.isCancelling()) return;
+                AppExecutors.runOnUiIfAlive(context, () -> JadxDecompileHelper.promptDecompileAction(
+                        context, dexFiles, file, baseName,
+                        () -> {
+                            io.github.abdurazaaqmohammed.re.api.DexToolsFacade dexTools = io.github.abdurazaaqmohammed.re.api.ReGatewayHolder.gateway()
+                                    .newDexTools(context, context, pane1, null);
+                            dexTools.openDexPlusFiles(dexPaths, null, file, "classes.dex", true);
+                        }
+                ));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
+            }
         });
+        pm.bindFuture(future);
     }
 
     public void showDecompileOptionsDialog(File file, String fileName) {
@@ -1338,8 +1514,17 @@ public class ApkInfoDialogs {
         frameworkVersion.setText(frameworkStrings[frameworkSelection], false);
         frameworkVersion.setOnItemClickListener((parent, view, position, id) -> settings.edit().putInt("fwVer", frameworkVersions[position]).apply());
 
-        String[] decodeTypesArray = new String[]{"xml", "json", "raw", "sig"};
-        int savedDecodeType = settings.getInt("decodeTypes", 0);
+        // Seed once from the retired engine-checkbox preferences: aapt2 was
+        // selected there means decode type aapt2 here.
+        if (settings.getBoolean("decompile_aapt2", false)
+                || "aapt2".equals(settings.getString("decompile_engine", ""))) {
+            settings.edit().putInt("decodeTypes", 4).apply();
+        }
+        settings.edit().remove("decompile_aapt2").remove("decompile_reandroid")
+                .remove("decompile_engine").apply();
+        String[] decodeTypesArray = new String[]{"xml", "json", "raw", "sig", "aapt2"};
+        int savedDecodeType = Math.max(0, Math.min(decodeTypesArray.length - 1,
+                settings.getInt("decodeTypes", 0)));
         ArrayAdapter<String> decodeAdapter = new ArrayAdapter<>(context, android.R.layout.simple_dropdown_item_1line, decodeTypesArray);
         decodeTypes.setAdapter(decodeAdapter);
         decodeTypes.setText(decodeTypesArray[savedDecodeType], false);
@@ -1387,96 +1572,175 @@ public class ApkInfoDialogs {
         vrd.setChecked(settings.getBoolean("vrd", true));
         vrd.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("vrd", isChecked).apply());
 
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(context);
         builder.setTitle(R.string.decompile_options)
                 .setView(dialogView)
-                .setPositiveButton(R.string.decompile, (d, which) -> {
-                    // Frameworks ship as a one-time download, so prompt here (UI
-                    // thread, before any decompile IO) when the selected one is
-                    // not cached. The worker below still calls
-                    // ensureFrameworkExtracted unchanged: "Continue without"
-                    // therefore lands on the existing error path when nothing
-                    // is cached, exactly as a failed extraction did before.
-                    Runnable startDecompile = () -> {
-                        ProgressManager pm = new ProgressManager(context, true).show();
-                        APKLogger logger = pm.getLogger();
-
-                        AppExecutors.io().execute(() -> {
-                            try {
-                                int fwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
-                                int loadDexValue = settings.getInt("loadDex", 3);
-                                int decodeTypesValue = settings.getInt("decodeTypes", 0);
-                                int dexLibValue = settings.getInt("dexLib", 0);
-                                boolean keepDex = settings.getBoolean("flagDex", false);
-                                boolean noDexDebugValue = settings.getBoolean("noDexDebug", true);
-                                boolean dexMarkersValue = settings.getBoolean("dexMarkers", false);
-                                boolean forceDeleteOutputPath = settings.getBoolean("flagForce", false);
-                                boolean keepResPathValue = settings.getBoolean("keepResPath", false);
-                                boolean splitJsonValue = settings.getBoolean("splitJson", true);
-                                boolean vrdValue = settings.getBoolean("vrd", true);
-                                DecompileOptions decompileOptions = new DecompileOptions();
-                                decompileOptions.inputFile = file;
-                                String decExt = FilenameUtils.getExtension(fileName);
-                                File outputFile = new File(decExt.isEmpty()
-                                        ? file.getPath() + "_decompiled"
-                                        : file.getPath().replaceFirst("(?i)\\." + java.util.regex.Pattern.quote(decExt) + "$", ""));
-                                if (!forceDeleteOutputPath && outputFile.exists()) {
-                                    String[] existing = outputFile.list();
-                                    if (!outputFile.isDirectory() || (existing != null && existing.length > 0)) {
-                                        throw new IOException("Output directory already exists: " + outputFile.getName());
-                                    }
-                                }
-                                decompileOptions.outputFile = outputFile;
-                                decompileOptions.frameworkVersion = fwVer;
-                                decompileOptions.loadDex = loadDexValue;
-                                decompileOptions.type = decodeTypesValue == 0 ? "xml"
-                                        : decodeTypesValue == 1 ? "json"
-                                        : decodeTypesValue == 2 ? "raw" : "sig";
-                                if (decodeTypesValue == 3) {
-                                    decompileOptions.signaturesDirectory = outputFile;
-                                }
-                                decompileOptions.dexLib = dexLibValue == 0 ? "internal" : "jf";
-                                decompileOptions.dex = keepDex;
-                                decompileOptions.dexMarkers = dexMarkersValue;
-                                decompileOptions.force = forceDeleteOutputPath;
-                                decompileOptions.keepResPath = keepResPathValue;
-                                decompileOptions.noDexDebug = noDexDebugValue;
-                                decompileOptions.splitJson = splitJsonValue;
-                                decompileOptions.validateResDir = vrdValue;
-                                FrameworkExtractor.ensureFrameworkExtracted(context, fwVer);
-                                Decompiler decompiler = decompileOptions.newCommandExecutor(logger);
-                                decompiler.setEnableLog(true);
-                                decompiler.runCommand();
-                                logger.close();
-                                pm.dismiss();
-                                AppExecutors.runOnUiIfAlive(context, () -> {
-                                    feedback(context.getString(R.string.decompiled_to, outputFile.getName()));
-                                    context.reloadCurrentFolder();
-                                });
-                            } catch (Exception e) {
-                                pm.dismiss();
-                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
-                                logger.close();
-                            }
-                        });
-                    };
-                    int selectedFwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
-                    if (FrameworkExtractor.isFrameworkAvailable(context, selectedFwVer)) {
-                        startDecompile.run();
-                    } else {
-                        new MaterialAlertDialogBuilder(context)
-                                .setTitle(R.string.framework_download_title)
-                                .setMessage(R.string.framework_download_message)
-                                .setPositiveButton(R.string.download,
-                                        (downloadDialog, w) -> downloadFrameworksThen(startDecompile))
-                                .setNeutralButton(R.string.framework_continue_without,
-                                        (continueDialog, w) -> startDecompile.run())
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show();
-                    }
-                })
+                .setPositiveButton(R.string.decompile, null)
                 .setNegativeButton(android.R.string.cancel, null);
-        builder.show();
+        AlertDialog decompileDialog = builder.show();
+        DialogUtil.keepButtonsHorizontal(decompileDialog);
+        applyChrome(decompileDialog);
+        applyBodyChrome(dialogView);
+        // Decode type "aapt2" runs REAndroid in raw mode (no resource
+        // decoding) and then fills res/ with the AAPT2 decode in the same
+        // operation. All other decode types are REAndroid-only.
+        decompileDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            boolean doAapt2 = settings.getInt("decodeTypes", 0) == 4;
+            decompileDialog.dismiss();
+            Runnable startDecompile = () -> {
+                ProgressManager pm = new ProgressManager(context, false)
+                        .setOperation(R.string.decompile)
+                        .setFile(file.getName())
+                        .setText(context.getString(R.string.decompile))
+                        .setProgress(0, 100)
+                        .setCancellable(true)
+                        .setHideable(true)
+                        .show();
+                APKLogger logger = doAapt2 ? pm.getLogger(0, 75) : pm.getLogger();
+                Future<?> future = AppExecutors.io().submit(() -> {
+                    File reandroidOutputFile = null;
+                    File aapt2OutputDir = null;
+                    int aapt2XmlFiles = 0;
+                    boolean ownsOutputDir = false;
+                    try {
+                        {
+                            int fwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
+                            int loadDexValue = settings.getInt("loadDex", 3);
+                            int decodeTypesValue = settings.getInt("decodeTypes", 0);
+                            int dexLibValue = settings.getInt("dexLib", 0);
+                            boolean keepDex = settings.getBoolean("flagDex", false);
+                            boolean noDexDebugValue = settings.getBoolean("noDexDebug", true);
+                            boolean dexMarkersValue = settings.getBoolean("dexMarkers", false);
+                            boolean forceDeleteOutputPath = settings.getBoolean("flagForce", false);
+                            boolean keepResPathValue = settings.getBoolean("keepResPath", false);
+                            boolean splitJsonValue = settings.getBoolean("splitJson", true);
+                            boolean vrdValue = settings.getBoolean("vrd", true);
+                            DecompileOptions decompileOptions = new DecompileOptions();
+                            decompileOptions.inputFile = file;
+                            String decExt = FilenameUtils.getExtension(fileName);
+                            File outputFile = new File(decExt.isEmpty()
+                                    ? file.getPath() + "_decompiled"
+                                    : file.getPath().replaceFirst("(?i)\\." + java.util.regex.Pattern.quote(decExt) + "$", ""));
+                            boolean existedWithContent = false;
+                            if (outputFile.exists()) {
+                                String[] existing = outputFile.list();
+                                existedWithContent = !outputFile.isDirectory() || (existing != null && existing.length > 0);
+                            }
+                            if (!forceDeleteOutputPath && existedWithContent) {
+                                throw new IOException("Output directory already exists: " + outputFile.getName());
+                            }
+                            boolean canOwnOutputDir = !existedWithContent || forceDeleteOutputPath;
+                            decompileOptions.outputFile = outputFile;
+                            decompileOptions.frameworkVersion = fwVer;
+                            decompileOptions.loadDex = loadDexValue;
+                            // "aapt2" is not a REAndroid decode type: run raw
+                            // (no resource decoding); the AAPT2 stage below
+                            // fills res/ in the same output folder.
+                            decompileOptions.type = decodeTypesValue == 0 ? "xml"
+                                    : decodeTypesValue == 1 ? "json"
+                                    : decodeTypesValue == 2 ? "raw"
+                                    : decodeTypesValue == 4 ? "raw" : "sig";
+                            if (decodeTypesValue == 3) {
+                                decompileOptions.signaturesDirectory = outputFile;
+                            }
+                            decompileOptions.dexLib = dexLibValue == 0 ? "internal" : "jf";
+                            decompileOptions.dex = keepDex;
+                            decompileOptions.dexMarkers = dexMarkersValue;
+                            decompileOptions.force = forceDeleteOutputPath;
+                            decompileOptions.keepResPath = keepResPathValue;
+                            decompileOptions.noDexDebug = noDexDebugValue;
+                            decompileOptions.splitJson = splitJsonValue;
+                            decompileOptions.validateResDir = vrdValue;
+                            pm.control().checkpoint();
+                            FrameworkExtractor.ensureFrameworkExtracted(context, fwVer);
+                            pm.control().checkpoint();
+                            reandroidOutputFile = outputFile;
+                            ownsOutputDir = canOwnOutputDir;
+                            Decompiler decompiler = decompileOptions.newCommandExecutor(logger);
+                            decompiler.setEnableLog(true);
+                            decompiler.runCommand();
+                        }
+                        if (doAapt2) {
+                            pm.control().checkpoint();
+                            pm.setText(context.getString(R.string.decompile_aapt2_resources));
+                            Aapt2ResourceDecompiler.Result aapt2Result = Aapt2ResourceDecompiler.decompileInto(
+                                    context, file, reandroidOutputFile, logger, pm.control());
+                            aapt2OutputDir = aapt2Result.dir;
+                            aapt2XmlFiles = aapt2Result.xmlFiles;
+                            pm.setProgress(100, 100);
+                        }
+                        String done = "";
+                        if (reandroidOutputFile != null) {
+                            done = context.getString(R.string.decompiled_to, reandroidOutputFile.getName());
+                        }
+                        if (aapt2OutputDir != null) {
+                            String aapt2Done = context.getString(R.string.aapt2_decompile_done,
+                                    (reandroidOutputFile != null
+                                            ? reandroidOutputFile.getName() + "/res"
+                                            : aapt2OutputDir.getName()), aapt2XmlFiles);
+                            done = done.isEmpty() ? aapt2Done : done + "\n" + aapt2Done;
+                        }
+                        final String finalDone = done;
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            feedback(finalDone);
+                            context.reloadCurrentFolder();
+                        });
+                    } catch (OutOfMemoryError oom) {
+                        if (ownsOutputDir && reandroidOutputFile != null) {
+                            com.reandroid.apkeditor.Util.deleteDir(reandroidOutputFile);
+                        }
+                        System.gc();
+                        AppExecutors.runOnUiIfAlive(context, () -> {
+                            feedback(context.getString(R.string.out_of_memory_operation));
+                            new ErrorUtil(context).showError(new OutOfMemoryError(
+                                    context.getString(R.string.out_of_memory_operation)
+                                            + "\n\n" + context.getString(R.string.decompile_oom_tip)));
+                        });
+                    } catch (Exception e) {
+                        if (TransferCancelledException.isCancellation(e) || pm.isCancelling()) {
+                            if (ownsOutputDir && reandroidOutputFile != null) {
+                                com.reandroid.apkeditor.Util.deleteDir(reandroidOutputFile);
+                            }
+                            AppExecutors.runOnUiIfAlive(context,
+                                    () -> feedback(context.getString(R.string.cancelled)));
+                            return;
+                        }
+                        AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                    } finally {
+                        logger.close();
+                        pm.onFinished();
+                        pm.dismiss();
+                    }
+                });
+                pm.bindFuture(future);
+            };
+            Runnable continueStart = () -> {
+                // Frameworks ship as a one-time download, so prompt here (UI
+                // thread, before any decompile IO) when the selected one is
+                // not cached. The worker still calls ensureFrameworkExtracted
+                // unchanged: "Continue without" therefore lands on the
+                // existing error path when nothing is cached, exactly as a
+                // failed extraction did before.
+                int selectedFwVer = settings.getInt("fwVer", FrameworkVersions.DEFAULT_FRAMEWORK_API);
+                if (FrameworkExtractor.isFrameworkAvailable(context, selectedFwVer)) {
+                    startDecompile.run();
+                } else {
+                    applyChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
+                            .setTitle(R.string.framework_download_title)
+                            .setMessage(R.string.framework_download_message)
+                            .setPositiveButton(R.string.download,
+                                    (downloadDialog, w) -> downloadFrameworksThen(startDecompile))
+                            .setNeutralButton(R.string.framework_continue_without,
+                                    (continueDialog, w) -> startDecompile.run())
+                            .setNegativeButton(android.R.string.cancel, null)));
+                }
+            };
+            if (doAapt2) {
+                Aapt2DecompileDialog.ensureBinaryThen(context, continueStart);
+            } else {
+                continueStart.run();
+            }
+        });
     }
 
     /**
@@ -1487,7 +1751,7 @@ public class ApkInfoDialogs {
      * proceed.
      */
     private void downloadFrameworksThen(Runnable onDownloaded) {
-        ProgressManager pm = new ProgressManager(context, true).setControllable(true).show();
+        ProgressManager pm = new ProgressManager(context, false).setControllable(true).show();
         pm.setText(context.getString(R.string.framework_download_title));
         pm.setBytes(0, FrameworkExtractor.ZIP_SIZE);
         FrameworkExtractor.Progress progress = new FrameworkExtractor.Progress() {
@@ -1501,24 +1765,25 @@ public class ApkInfoDialogs {
                 pm.control().checkpoint();
             }
         };
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             try {
                 FrameworkExtractor.downloadFrameworks(context, progress);
-                pm.dismiss();
                 AppExecutors.runOnUiIfAlive(context, onDownloaded);
             } catch (Exception e) {
                 boolean cancelled = pm.isCancelling()
                         || e instanceof InterruptedIOException
                         || TransferCancelledException.isCancellation(e);
-                pm.dismiss();
                 if (cancelled) return;
-                AppExecutors.runOnUiIfAlive(context, () -> new MaterialAlertDialogBuilder(context)
+                AppExecutors.runOnUiIfAlive(context, () -> applyChrome(DialogUtil.showHorizontal(BaseDialog.builder(context)
                         .setTitle(R.string.framework_download_title)
                         .setMessage(R.string.framework_download_failed)
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show());
+                        .setPositiveButton(android.R.string.ok, null))));
+            } finally {
+                pm.onFinished();
+                pm.dismiss();
             }
         });
+        pm.bindFuture(future);
     }
 
     /** Upper bound for plugin-supplied result text shown to the user. */

@@ -175,7 +175,6 @@
 <string name="save_in_background">Compilar em segundo plano (guarda mais depressa, consome mais bateria)</string>
 <string name="navigation_drawer_open">Abrir painel de navegação</string>
 <string name="navigation_drawer_close">Fechar painel de navegação</string>
-<string name="press_again_msg">Prima Voltar novamente para cancelar</string>
 <string name="press_back_again_to_exit">Prima Voltar novamente para sair</string>
 <string name="error">Erro</string>
 <string name="error_x">Erro: %1$s</string>
@@ -818,7 +817,6 @@
 <string name="descending">Descendente</string>
 <string name="select_none">Desmarcar todos</string>
 <string name="new_key">Nova chave</string>
-<string name="access_mode">Modo de acesso</string>
 <string name="shizuku_mode">Shizuku</string>
 <string name="shizuku_not_running">Shizuku não está em execução</string>
 <string name="shizuku_running_no_perm">Shizuku em execução, falta a permissão</string>
@@ -1039,7 +1037,6 @@
 <string name="show_plugin_groups_sidebar">Mostrar plugins na barra lateral</string>
 
 <string name="plugin_create_shortcut">Criar atalho</string>
-<string name="plugin_expand">Expandir</string>
 <string name="plugin_shortcut_done">Pedido de atalho enviado</string>
 <string name="plugin_shortcut_unsupported">O launcher não permite atalhos</string>
 <string name="plugin_shortcut_old_android">Os atalhos requerem Android 8 ou superior</string>
@@ -1104,25 +1101,13 @@
 <string name="translation_dict_dir_failed">Não foi possível criar a pasta de dicionários</string>
 <string name="accent_follow_material">Seguir cor material</string>
 <string name="accent_custom_value">Personalizada (%1$s)</string>
-<string name="tools_hub_refresh_packs">Atualizar pacotes</string>
-<string name="tools_hub_refreshing">A atualizar o catálogo de pacotes…</string>
-<string name="tools_hub_updated">Catálogo atualizado</string>
-<string name="tools_hub_refresh_failed">Não foi possível atualizar; o catálogo em cache foi mantido</string>
 <string name="tools_hub_status">Estado:</string>
 <string name="tools_hub_trusted">Fidedigno</string>
 <string name="tools_hub_not_trusted">Não fidedigno</string>
 <string name="tools_hub_app_info">Informações da aplicação</string>
 <string name="tools_hub_disable">Desativar</string>
 <string name="tools_hub_trust">Confiar</string>
-<string name="tools_hub_tool_packs">Pacotes de ferramentas</string>
-<string name="tools_hub_remove_msg">Remover este pacote e as suas %1$d ferramentas?</string>
 <string name="tools_hub_remove">Remover</string>
-<string name="tools_hub_update">Atualizar</string>
-<string name="tools_hub_open">Abrir</string>
-<string name="tools_hub_get">Obter</string>
-<string name="tools_hub_pick_apk">Escolher %1$s.apk</string>
-<string name="tools_hub_not_apk">O ficheiro não é um APK</string>
-<string name="tools_hub_installed_toast">%1$s instalado</string>
 <string name="tools_hub_certificate">Certificado (SHA-256):</string>
 <string name="tools_hub_cert_unavailable">(indisponível)</string>
 <string name="tool_default_title">Ferramenta</string>
@@ -1630,14 +1615,12 @@
 <string name="last_updated_date">Data da última atualização</string>
 <string name="first_install_date">Data da primeira instalação</string>
 <string name="sign_apk">Assinar APK</string>
-<string name="decompile_reandroid_apkeditor">Descompilar (REAndroid APKEditor)</string>
 <string name="optimize_apk">Otimizar APK</string>
 <string name="refactor_obfuscated_resource_names">Refatorizar nomes de recursos ofuscados</string>
 <string name="protect_reandroid_apkeditor">Proteger (REAndroid APKEditor)</string>
 <string name="clone_apk">Clonar APK</string>
 <string name="add_toast_dialog">Adicionar Toast / Diálogo</string>
 <string name="remove_all_toasts">Remover todos os toasts</string>
-<string name="remove_signature">Remover assinatura</string>
 <string name="signature_health">Estado da assinatura</string>
 <string name="manifest_toggles">Opções do Manifest</string>
 <string name="open_url">Abrir URL</string>

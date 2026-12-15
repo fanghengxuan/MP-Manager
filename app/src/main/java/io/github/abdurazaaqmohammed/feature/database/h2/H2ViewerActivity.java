@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
@@ -54,12 +55,14 @@ import io.github.abdurazaaqmohammed.feature.database.h2.H2Editor.Table;
 import io.github.abdurazaaqmohammed.feature.sqlite.SqliteSave;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 /** Table browser and row editor for H2 database files. */
 public class H2ViewerActivity extends BaseActivity {
@@ -124,7 +127,7 @@ public class H2ViewerActivity extends BaseActivity {
         originalPath = getIntent().getStringExtra(EXTRA_ORIGINAL_PATH);
         if (TextUtils.isEmpty(originalPath)) originalPath = dbPath;
         if (TextUtils.isEmpty(dbPath)) {
-            Extensions.showMessage(this, R.string.cannot_open_item);
+            feedback(R.string.cannot_open_item);
             finish();
             return;
         }
@@ -607,7 +610,7 @@ public class H2ViewerActivity extends BaseActivity {
     private void showRowForm(int rowIndex, @Nullable String[] existing) {
         if (table == null || busy) return;
         if (!table.editable) {
-            Extensions.showMessage(this, R.string.database_table_read_only);
+            feedback(R.string.database_table_read_only);
             return;
         }
         boolean insert = existing == null;
@@ -791,7 +794,7 @@ public class H2ViewerActivity extends BaseActivity {
         H2Editor active = editor;
         if (active == null) return;
         if (sql.trim().isEmpty()) {
-            Extensions.showMessage(this, R.string.database_enter_sql);
+            feedback(R.string.database_enter_sql);
             return;
         }
         setBusy(true);
@@ -910,7 +913,7 @@ public class H2ViewerActivity extends BaseActivity {
 
     private void saveDatabase(boolean finishAfter) {
         if (editor == null) {
-            Extensions.showMessage(this, getString(R.string.sqlite_save_failed,
+            feedback(getString(R.string.sqlite_save_failed,
                     getString(R.string.database_h2_title)));
             return;
         }
@@ -920,41 +923,43 @@ public class H2ViewerActivity extends BaseActivity {
         }
         setBusy(true);
         final boolean backup = UiPrefs.genBackup(this);
-        MaterialAlertDialogBuilder builder = BaseDialog.builder(this);
-        ProgressBar dialogProgress = new ProgressBar(builder.getContext());
-        int pad = dp(24);
-        dialogProgress.setPadding(pad, pad, pad, pad);
-        AlertDialog saving = builder
-                .setTitle(R.string.database_saving)
-                .setView(dialogProgress)
-                .setCancelable(false)
-                .create();
+        ProgressManager saving = new ProgressManager(this, true)
+                .setOperation(R.string.database_saving)
+                .setText(getString(R.string.database_saving))
+                .setCancellable(true)
+                .setHideable(false);
         saving.show();
-        DialogUtil.keepButtonsHorizontal(saving);
-        applyDialogChrome(saving);
         H2Editor active = editor;
-        dbExecutor.execute(() -> {
+        Future<?> future = dbExecutor.submit(() -> {
             String failure = null;
             DatabaseFiles.SaveResult result = null;
+            boolean cancelled = false;
             try {
+                saving.control().checkpoint();
                 active.quickCheck();
+                saving.control().checkpoint();
                 active.checkpoint();
+                saving.control().checkpoint();
                 active.close();
                 editor = null;
                 result = DatabaseFiles.saveFile(this, workingFile, originalPath, backup,
                         originalFingerprint);
             } catch (Exception e) {
-                failure = messageOf(e);
+                if (TransferCancelledException.isCancellation(e) || saving.isCancelling()) {
+                    cancelled = true;
+                } else {
+                    failure = messageOf(e);
+                }
             } finally {
                 try {
                     H2Editor reopened = new H2Editor(this, workingFile);
                     reopened.open();
                     editor = reopened;
                 } catch (Exception e) {
-                    if (failure == null) failure = messageOf(e);
+                    if (!cancelled && failure == null) failure = messageOf(e);
                 }
             }
-            if (failure == null) {
+            if (!cancelled && failure == null) {
                 try {
                     originalFingerprint = DatabaseFingerprint
                             .capture(new File(originalPath)).encode();
@@ -962,11 +967,17 @@ public class H2ViewerActivity extends BaseActivity {
                     originalFingerprint = null;
                 }
             }
+            final boolean wasCancelled = cancelled;
             final String error = failure;
             final DatabaseFiles.SaveResult saved = result;
+            saving.onFinished();
+            saving.dismiss();
             AppExecutors.runOnUiIfAlive(this, () -> {
-                saving.dismiss();
                 setBusy(false);
+                if (wasCancelled) {
+                    MpFeedback.show(this, getString(R.string.cancelled), null);
+                    return;
+                }
                 if (error == null && saved != null) {
                     dirty = false;
                     updateSaveState();
@@ -988,6 +999,7 @@ public class H2ViewerActivity extends BaseActivity {
                 }
             });
         });
+        saving.bindFuture(future);
     }
 
     private void attemptFinish() {
@@ -1103,6 +1115,15 @@ public class H2ViewerActivity extends BaseActivity {
     private static String safe(String name) {
         String out = name.replaceAll("[^a-zA-Z0-9._-]", "_");
         return out.isEmpty() ? "database" : out;
+    }
+
+    private void feedback(CharSequence message) {
+        if (isFinishing() || isDestroyed()) return;
+        MpFeedback.show(this, message, findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(getString(resId));
     }
 
     private int color(int attr, int fallback) {

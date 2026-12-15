@@ -12,8 +12,8 @@ import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.TransferCancelledException;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
 import io.github.abdurazaaqmohammed.util.text.FileSize;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -27,6 +27,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.Future;
 
 /**
  * Runs {@link ArchiveIntegrityChecker} for one archive behind a cancellable
@@ -48,6 +49,15 @@ public class ArchiveIntegrityDialog {
         this.dialogUtil = dialogUtil;
     }
 
+    private void feedback(CharSequence message) {
+        if (context == null || context.isFinishing() || context.isDestroyed()) return;
+        MpFeedback.show(context, message, context.findViewById(R.id.bottomBar));
+    }
+
+    private void feedback(@androidx.annotation.StringRes int resId) {
+        feedback(context.getString(resId));
+    }
+
     /** Entry point from the file menu. {@code archive} must be a readable file. */
     public void show(File archive) {
         if (archive == null || !archive.isFile()) return;
@@ -57,7 +67,7 @@ public class ArchiveIntegrityDialog {
                 .show();
         pm.setOperation(R.string.archive_integrity_title);
         pm.setText(context.getString(R.string.archive_integrity_testing, archive.getName()));
-        AppExecutors.io().execute(() -> {
+        Future<?> future = AppExecutors.io().submit(() -> {
             ArchiveIntegrityReport report = null;
             boolean passwordAborted = false;
             try {
@@ -107,31 +117,21 @@ public class ArchiveIntegrityDialog {
                 // below still dismisses the progress dialog instead of leaking it.
                 report = null;
             } finally {
+                pm.onFinished();
+                pm.dismiss();
                 final ArchiveIntegrityReport result = passwordAborted ? null : report;
                 final boolean aborted = passwordAborted;
-                try {
-                    // runOnUiIfAlive (not a raw handler post): after host
-                    // recreation the report must not be shown from the dead
-                    // activity; the ProgressManager destroy-watcher already
-                    // released a paused worker and dismisses itself (§8.110).
-                    AppExecutors.runOnUiIfAlive(context, () -> {
-                        pm.dismiss();
-                        if (aborted) return;
-                        if (result == null) {
-                            Extensions.showMessage(context, R.string.archive_integrity_failed_generic);
-                            return;
-                        }
-                        showReport(result);
-                    });
-                } catch (Throwable ignored) {
-                    try {
-                        pm.dismiss();
-                    } catch (Throwable ignoredAgain) {
-                        // Nothing more can be done to release the dialog.
+                AppExecutors.runOnUiIfAlive(context, () -> {
+                    if (aborted) return;
+                    if (result == null) {
+                        feedback(R.string.archive_integrity_failed_generic);
+                        return;
                     }
-                }
+                    showReport(result);
+                });
             }
         });
+        pm.bindFuture(future);
     }
 
     private void showReport(ArchiveIntegrityReport report) {
