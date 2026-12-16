@@ -16,12 +16,14 @@ import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemePackEditorColors;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
+import io.github.abdurazaaqmohammed.ui.common.util.InvalidRegexDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SoraSymbolActionHost;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SymbolDrawerActivity;
 import io.github.abdurazaaqmohammed.ui.editor.symbols.SymbolDrawerMigration;
+import io.github.abdurazaaqmohammed.util.Exceptions;
 import io.github.abdurazaaqmohammed.util.io.CopyUtil;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
@@ -91,6 +93,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.function.Supplier;
 
 import com.zerostudio.idea.widget.editor.symbolinput.v2.SymbolDrawerView;
@@ -243,7 +246,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                                 }
                                 MpFeedback.show(act, getString(R.string.syntax_imported, info.displayName), null);
                             } else {
-                                String reason = err != null && err.getMessage() != null ? err.getMessage() : "";
+                                String reason = Exceptions.briefMessage(err);
                                 MpFeedback.show(act, getString(R.string.syntax_import_failed, reason), null);
                             }
                         });
@@ -1495,6 +1498,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             int type = useRegex ? EditorSearcher.SearchOptions.TYPE_REGULAR_EXPRESSION
                     : EditorSearcher.SearchOptions.TYPE_NORMAL;
             startSearch(query, type, !matchCase, true);
+        } catch (PatternSyntaxException e) {
+            // startSearch handles this error. This catch shows the dialog only as a fallback.
+            showInvalidRegexError(e);
         } catch (Exception ignored) {
         }
     }
@@ -1508,6 +1514,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                     : wholeWord ? EditorSearcher.SearchOptions.TYPE_WHOLE_WORD
                     : EditorSearcher.SearchOptions.TYPE_NORMAL;
             startSearch(query.toString(), type, !matchCase, true);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1523,18 +1531,28 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             }
             EditorSearcher searcher = editor.getSearcher();
             searcher.setCyclicJumping(true); // Find wraps around instead of dying at the last match
+            searcher.search(query, new EditorSearcher.SearchOptions(type, ignoreCase));
+            // Record the query only after the search starts successfully.
             lastSearchQuery = query;
             lastSearchType = type;
             lastIgnoreCase = ignoreCase;
             if (!query.trim().isEmpty() && getContext() != null) {
                 SearchHistoryHelper.push(requireContext(), SearchHistoryHelper.KEY_EDITOR_SEARCH, query);
             }
-            searcher.search(query, new EditorSearcher.SearchOptions(type, ignoreCase));
             jumpWhenReady(searcher, 0, next);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
     }
+
+    /** Shows the regex error position and a copyable stack trace. */
+    private void showInvalidRegexError(PatternSyntaxException e) {
+        if (!isAdded() || getContext() == null || getActivity() == null) return;
+        InvalidRegexDialog.show(getActivity(), e);
+    }
+
 
     /**
      * Jumps to the next/previous match, (re)starting the search when the query
@@ -1569,6 +1587,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 } catch (Exception ignored) {
                 }
             }, 120);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1622,13 +1642,14 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                             ThemePackEditorColors.DEFAULT_MATCH_HIGHLIGHT);
                 }
                 searcher.setCyclicJumping(true);
+                searcher.search(queryStr, new EditorSearcher.SearchOptions(type, ignoreCase));
+                // Record the query only after the search starts successfully.
                 lastSearchQuery = queryStr;
                 lastSearchType = type;
                 lastIgnoreCase = ignoreCase;
                 if (!queryStr.trim().isEmpty() && getContext() != null) {
                     SearchHistoryHelper.push(requireContext(), SearchHistoryHelper.KEY_EDITOR_SEARCH, queryStr);
                 }
-                searcher.search(queryStr, new EditorSearcher.SearchOptions(type, ignoreCase));
                 editor.postDelayed(() -> ensureSearchReadyAndRun(replaceAll, replacement, 1, gen), 60);
                 return;
             }
@@ -1653,6 +1674,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 return;
             }
             MpFeedback.show(requireActivity(), getString(R.string.no_matches_found), null);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             if (getContext() != null) new ErrorUtil(getActivity()).showError(e);
         }
@@ -1821,6 +1844,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             CharPosition newEnd = content.getIndexer().getCharPosition(
                     m.start() + replacement.length());
             editor.setSelectionRegion(start.line, start.column, newEnd.line, newEnd.column, 6);
+        } catch (PatternSyntaxException e) {
+            showInvalidRegexError(e);
         } catch (Exception e) {
             new ErrorUtil(getActivity()).showError(e);
         }
@@ -2026,7 +2051,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 AppExecutors.runOnUiIfAlive(act, () -> {
                     if (loadingProgress != null) loadingProgress.setVisibility(View.GONE);
                     if (act != null && isAdded()) {
-                        String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                        String msg = Exceptions.briefMessage(e);
                         MpFeedback.show(act, getString(R.string.format_failed, msg), null);
                     }
                 });
@@ -2487,7 +2512,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             } catch (Exception e) {
                 Log.e("UnifiedEditor", "Failed to launch syntax import picker", e);
                 if (getActivity() != null) {
-                    String reason = e.getMessage() != null ? e.getMessage() : "";
+                    String reason = Exceptions.briefMessage(e);
                     MpFeedback.show(requireActivity(),
                             getString(R.string.syntax_import_failed, reason), null);
                 }
