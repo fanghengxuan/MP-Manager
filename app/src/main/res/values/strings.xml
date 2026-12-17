@@ -1946,6 +1946,8 @@ Strings are sent to the external service you configured.</string>
     <string name="manage_storage">Manage storage</string>
     <string name="open_location">Open location</string>
     <string name="internal_storage">Internal storage</string>
+    <string name="fast_environment">Fast Environment</string>
+    <string name="fast_environment_explanation">Fast Environment is the app\'s private cache folder. Work with many files is faster in this folder. Android can clear this folder at any time. Do not keep important files here.</string>
     <string name="system">System</string>
     <string name="uff">%1$s/%2$s (%3$d%%) used · %4$s free</string>
     <string name="base64_encrypt_text">Base64 encrypt text</string>
@@ -2781,6 +2783,13 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="cloud_backup_now_rejected">Cloud backup was deferred by the system transport. Make sure you are online with a backup account and try again later.</string>
     <string name="cloud_backup_now_quota">Cloud backup failed: app data exceeded the system backup size quota.</string>
     <string name="cloud_backup_now_failed">Cloud backup failed: %1$s</string>
+    <string name="decompile_to_java_engine">Decompile to Java</string>
+    <string name="decompile_engine_title">Smali to Java Decompiler</string>
+    <string name="cloud_backup_upload_remote">Upload backup to Network Storage</string>
+    <string name="cloud_backup_restore_remote">Restore backup from Network Storage</string>
+    <string name="cloud_backup_upload_title">Upload Cloud Backup</string>
+    <string name="cloud_backup_restore_title">Restore Cloud Backup</string>
+    <string name="cloud_backup_restore_confirm">Restore settings from the cloud backup on this network storage? Your current settings will be replaced.</string>
     <string name="open_system_backup_settings">Open Backup settings</string>
     <string name="first_run_restore_title">Preferences Backup Found</string>
     <string name="first_run_restore_message">A previous automatic preferences backup was found:\n%1$s\n\nLast saved: %2$s\n\nDo you want to restore your previous preferences?</string>
@@ -4073,4 +4082,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="signing_key_file_missing">Signing key file not found: %1$s. Update the path in Sign Settings.</string>
     <string name="privacy_auditing">Auditing APK privacy…</string>
     <string name="flutter_extracting_strings">Extracting strings…</string>
+    <string name="independent_windows">Independent windows (multi-window)</string>
+    <string name="independent_windows_summary">Open each file as a separate window in Recent apps. Switch files from the system Recent apps screen or use split screen.</string>
+
+    <string name="multi_activity_windows_warning_title">Enable independent windows?</string>
+    <string name="multi_activity_windows_warning_message">Opening editors as separate tasks in Recent apps can conflict with or disable the built-in minimized processes system. Enable this setting anyway?</string>
+    <string name="multi_activity_windows_enable">Enable anyway</string>
+    <string name="language_pack_downloading">Downloading language pack…</string>
+    <string name="language_pack_download_failed">Could not download the language pack. Check your connection and try again.</string>
 </resources>
