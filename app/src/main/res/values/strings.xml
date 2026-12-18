@@ -328,9 +328,7 @@
     <string name="reader_add_quote">Add quote</string>
     <string name="reader_quote_added">Quote saved</string>
     <string name="reader_no_quotes">No quotes in this book</string>
-    <string name="reader_quote_note_hint">Note (optional)</string>
     <string name="reader_delete">Delete</string>
-    <string name="reader_settings">Reading settings</string>
     <string name="reader_theme">Color theme</string>
     <string name="reader_theme_system">System</string>
     <string name="reader_theme_day">Day</string>
@@ -378,10 +376,8 @@
     <string name="reader_pack_downloading">Downloading engine pack…</string>
     <string name="reader_pack_failed">Engine pack download failed. Check the connection and try again.</string>
     <string name="reader_pack_install">Download pack</string>
-    <string name="reader_goto_page">Go to page</string>
     <string name="reader_page_label">Page %1$d of %2$d</string>
     <string name="reader_chapter_label">Chapter %1$d of %2$d</string>
-    <string name="reader_swipe_brightness">Swipe at the left edge to change brightness</string>
 
     <!-- Book library -->
     <string name="library_title">Book library</string>
@@ -390,15 +386,12 @@
     <string name="library_search_hint">Search title, author, series</string>
     <string name="library_empty">No books found. Choose a folder or rescan.</string>
     <string name="library_scanning">Scanning books…</string>
-    <string name="library_choose_folder">Choose folder</string>
     <string name="library_rescan">Rescan</string>
-    <string name="library_sort_by">Sort by</string>
     <string name="library_sort_title">Title</string>
     <string name="library_sort_author">Author</string>
     <string name="library_sort_recent">Recently read</string>
     <string name="library_sort_format">Format</string>
     <string name="library_sort_size">Size</string>
-    <string name="library_group_by">Group by</string>
     <string name="library_group_none">No grouping</string>
     <string name="library_group_author">Author</string>
     <string name="library_group_series">Series</string>
@@ -901,16 +894,15 @@ Layout Inspector
     <string name="package_label">Package</string>
     <string name="class_label">Class</string>
     <string name="system_overlay_title">System Overlay</string>
-    <string name="system_overlay_description">Please allow draw over other apps permission for %1$s to be able to use Layout Inspector</string>
+    <string name="system_overlay_description">Please allow draw over other apps permission for %1$s to use UI Analysis</string>
     <string name="accessibility_permission_title">Accessibility</string>
-    <string name="accessibility_permission_description">Please enable Accessibility Service for %1$s to be able to use Layout Inspector</string>
+    <string name="accessibility_permission_description">Please enable Accessibility Service for %1$s to use UI Analysis</string>
     <string name="usage_access_title">Usage Access</string>
-    <string name="usage_access_description">Please allow Usage Access permission for %1$s to be able to use Layout Inspector</string>
+    <string name="usage_access_description">Please allow Usage Access permission for %1$s to use UI Analysis</string>
     <string name="package_copied">Package copied</string>
     <string name="class_copied">Class copied</string>
     <string name="stop">Stop</string>
     <string name="inspect_mode">Inspect Mode</string>
-    <string name="view_info">⠿ View Info</string>
     <string name="view_id">View ID Name</string>
     <string name="view_id_int">View ID</string>
     <string name="view_id_hex">View ID Hex</string>
@@ -920,20 +912,16 @@ Layout Inspector
     <string name="view_bounds">Bounds</string>
     <string name="view_location">Location on Screen</string>
     <string name="view_size">Size</string>
-    <string name="view_visibility">Visibility</string>
     <string name="view_enabled">Enabled</string>
     <string name="view_focusable">Focusable</string>
     <string name="view_clickable">Clickable</string>
     <string name="view_long_clickable">Long Clickable</string>
     <string name="view_focused">Focused</string>
     <string name="view_selected">Selected</string>
-    <string name="view_parent">Parent</string>
     <string name="view_children_count">Children Count</string>
-    <string name="view_children">Children</string>
-    <string name="no_children">No children</string>
-    <string name="tap_view_to_inspect">Tap any view to inspect</string>
+    <string name="tap_view_to_inspect">Tap any view to analyze</string>
     <string name="inspect_stopped">Inspect mode stopped</string>
-    <string name="inspect_unavailable">Layout inspector unavailable. Enable the accessibility service, then try again.</string>
+    <string name="inspect_unavailable">UI Analysis unavailable. Enable the accessibility service, then try again.</string>
     <string name="view_package">Package</string>
     <string name="copied_to_clipboard">Copied %1$s</string>
     <string name="notification_channel_name">Activity Info</string>
@@ -941,7 +929,6 @@ Layout Inspector
     <string name="restart_required">Restart Required</string>
     <string name="restart">Restart</string>
     <string name="activity_history">Activity History</string>
-    <string name="child_el_tx">• %1$s%2$s</string>
     <string name="color_picker_active">Color picker running</string>
     <string name="color">Color\n</string>
     <string name="coordinates">Coordinates</string>
@@ -1154,6 +1141,9 @@ Layout Inspector
     <string name="group_name">Group name</string>
     <string name="group_name_e">Group name cannot be empty</string>
     <string name="group_already_exists">Group already exists</string>
+    <string name="delete_group">Delete group</string>
+    <string name="confirm_delete_group">Delete bookmark group \"%1$s\" and its bookmarks?</string>
+    <string name="group_deleted">Deleted group \"%1$s\"</string>
     <string name="edit_bookmark">Edit</string>
     <string name="batch_operations">Batch operations</string>
     <string name="ask_bookmark_tab">Ask which tab to save bookmarks in</string>
@@ -1377,7 +1367,7 @@ Layout Inspector
     <string name="menu_add_bookmark">Add to bookmarks</string>
     <string name="menu_swap_panes">Swap panes</string>
     <string name="sidebar_extract">Extract APK</string>
-    <string name="sidebar_layout_inspector">Layout Inspector</string>
+    <string name="sidebar_layout_inspector">UI Analysis</string>
     <string name="sidebar_logcat">Logcat</string>
     <string name="logcat_subtitle">View system log output</string>
     <string name="logcat_mode_root">Root mode - all system logs</string>
@@ -1732,10 +1722,8 @@ Strings are sent to the external service you configured.</string>
     <string name="dex_need_two_to_merge">Need at least 2 dex files to merge</string>
     <string name="dex_anti_confuse_noop">Anti Confuse: no confuser junk found — dex left unchanged (%1$d methods scanned, 0 payloads removed)</string>
     <string name="dex_merge">Merge dex files</string>
-    <string name="arsc_plus">ARSC Editor Plus</string>
     <string name="arsc_editor">ARSC Editor</string>
     <string name="me_updated"> updated</string>
-    <string name="arsc_loading">Loading resources.arsc…</string>
     <string name="arsc_loading_short">Loading…</string>
     <string name="arsc_updated">Updated</string>
     <string name="arsc_invalid_value">Invalid value for %1$s</string>
@@ -2491,6 +2479,10 @@ Strings are sent to the external service you configured.</string>
     <string name="delete_forever_failed">Could not delete item</string>
     <string name="recycle_bin_purged_x">Recycle bin: removed %1$d expired item(s)</string>
     <string name="moved_to_recycle_bin">Moved to recycle bin</string>
+    <plurals name="deleted_undo_hint">
+        <item quantity="one">Deleted %1$d item</item>
+        <item quantity="other">Deleted %1$d items</item>
+    </plurals>
     <string name="delete_forever">Delete permanently</string>
     <string name="action_jump">Jump</string>
     <string name="restore_to_x">Restored to %1$s</string>
@@ -2545,6 +2537,13 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="log_inject_arguments">Log parameter values on entry</string>
     <string name="log_inject_return_values">Log return values on exit</string>
     <string name="log_inject_level">Log level</string>
+    <string name="log_inject_output_mode">Log output</string>
+    <string name="log_inject_output_both">Log file + Logcat</string>
+    <string name="log_inject_output_file">Log file only</string>
+    <string name="log_inject_output_logcat">Logcat only</string>
+    <string name="log_inject_file_path">Log file path</string>
+    <string name="log_inject_file_path_helper">Supports [SDCARD], [PACKAGE], [TIME]. Falls back to Android/data/&lt;pkg&gt;/files/mp_logs/ on Android 11+.</string>
+    <string name="log_inject_path_preview">Output: %1$s</string>
     <string name="log_inject_level_verbose">Verbose</string>
     <string name="log_inject_level_debug">Debug</string>
     <string name="log_inject_level_info">Info</string>
@@ -2554,9 +2553,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="log_inject_skipped_count">%1$d methods skipped for safety; see the injection log for reasons.</string>
     <string name="log_inject_run">Inject</string>
     <string name="log_inject_docs">Details</string>
-    <string name="log_inject_docs_message">Injected code: const-string tag, const-string message, invoke-static AutoLog-&gt;d(String, String). Constructors are instrumented after the super call. With exits on, the same call is added before every return. Parameter values and return values can be appended through typed AutoLog helpers; the value is copied to fresh high registers first. Field reads are logged after iget/sget, field writes before iput/sput, through the same typed helpers. The log level is baked into the generated helper, so all lines use the selected priority. Output is saved as name_logged.apk and signed with the normal flow when autosign is on. Filter logcat by the MP/ tag prefix.</string>
+    <string name="log_inject_docs_message">Injected code: const-string tag, const-string message, invoke-static AutoLog-&gt;d(String, String). Constructors are instrumented after the super call. With exits on, the same call is added before every return. Parameter values and return values can be appended through typed AutoLog helpers; the value is copied to fresh high registers first. Field reads are logged after iget/sget, field writes before iput/sput, through the same typed helpers. The log level and output mode are baked into the generated helper, writing logs in a background thread to the configured log file (with automatic Android/data/&lt;pkg&gt;/files/mp_logs/ fallback) and optionally to Logcat (MP/ prefix). Output is saved as name_logged.apk and signed with the normal flow when autosign is on.</string>
     <string name="log_inject_running">Injecting logs into %1$s\u2026</string>
-    <string name="log_inject_done">%1$s: %2$d methods in %3$d classes. Run the app and filter logcat by MP/.</string>
+    <string name="log_inject_done">%1$s: %2$d methods in %3$d classes.</string>
+    <string name="log_inject_done_file_paths">Log file path:\n%1$s\n\nFallback (Android 11+ without storage permission):\n%2$s</string>
+    <string name="log_inject_done_logcat_only">Run the app and filter Logcat by MP/.</string>
+    <string name="log_inject_copy_path">Copy log path</string>
     <string name="log_inject_unsigned">Output is unsigned (patching invalidates the original signature) — sign it before installing.</string>
     <string name="settings_editor_title">Settings Editor</string>
     <string name="global_settings">Global</string>

@@ -2120,7 +2120,8 @@ public class FileOpener {
         // Read only a header to recognize a native container; never restore a staged copy.
         AppExecutors.io().execute(() -> {
             boolean nativeBackup = BackupOpenPolicy.isNativeBackup(file, fileName);
-            boolean needsReadable = SafFs.isSaf(file) || !file.canRead();
+            boolean needsReadable = SafFs.isSaf(file)
+                    || PrivilegeManager.Staging.needsReadableCopy(context, file);
             context.handler.post(() -> {
                 if (needsReadable) {
                     withReadableCopy(file, readable -> completeBackupClick(file, readable, fileName));
@@ -2161,8 +2162,7 @@ public class FileOpener {
     /** Ordinary dispatch after explicit defaults and backup routing have been resolved. */
     private void dispatchFileClick(File file, String fileName) {
         String ext = '.' + FilenameUtils.getExtension(fileName).toLowerCase();
-        if (io.github.abdurazaaqmohammed.feature.reader.ReaderFormat.isDirectReaderExt(
-                ext.length() > 1 ? ext.substring(1) : ext)) {
+        if (io.github.abdurazaaqmohammed.feature.reader.ReaderFormat.isDirectReaderName(fileName)) {
             // Unified reader formats (pdf/epub/fb2/mobi/azw3/djvu/docx/odt/rtf/cbz/cbr).
             // TXT intentionally stays with the text editor above all reader routing.
             showUnifiedReader(file, fileName);
@@ -2275,6 +2275,15 @@ public class FileOpener {
                     || fileName.endsWith(".realm")
                     || isDatabaseFile(file, fileName)) {
                 openSqliteViewer(file);
+            } else if (DatabaseOpen.isSqliteSidecarName(fileName)) {
+                File candidate = DatabaseOpen.mainDatabaseCandidateForSidecar(file);
+                if (candidate != null
+                        && PrivilegeManager.Files.exists(context, candidate.getAbsolutePath())) {
+                    feedback("Opening main database: " + candidate.getName());
+                    openSqliteViewer(candidate);
+                } else {
+                    withReadableCopy(file, readable -> DatabaseOpen.openFile(context, readable, file));
+                }
             } else if (isCompareDiffContent(file)) {
                 openCompareDex(file);
             } else if (ArchiveBrowseUtil.isBrowsable(file)) {
@@ -2883,7 +2892,7 @@ public class FileOpener {
                     for (File sf : plainFiles) {
                         pm.control().checkpoint();
                         File readableFile = sf;
-                        if (SafFs.isSaf(sf) || !(sf.exists() && sf.canRead() && appReadable(sf))) {
+                        if (SafFs.isSaf(sf) || PrivilegeManager.Staging.needsReadableCopy(context, sf)) {
                             if (PrivilegeManager.Files.fileOpsOn(context)) {
                                 readableFile = PrivilegeManager.Staging.stageForRead(context, sf.getAbsolutePath());
                             }
@@ -3086,16 +3095,8 @@ public class FileOpener {
         pm.bindFuture(future);
     }
 
-    private static boolean appReadable(File file) {
-        if (file == null) return false;
-        try {
-            if (PrivilegeManager.Shizuku.isAndroidDataPath(file) || file.getClass() != File.class) {
-                return new File(file.getAbsolutePath()).canRead();
-            }
-            return true;
-        } catch (Exception e) {
-            return true;
-        }
+    static boolean appReadable(File file) {
+        return PrivilegeManager.Staging.canReadDirectly(file);
     }
 
     public void withReadableCopy(File file, ReadableCallback cb) {
@@ -3139,7 +3140,8 @@ public class FileOpener {
                         return;
                     }
                 }
-                if (file.exists() && file.canRead() && appReadable(file)) {
+                if (file.exists() && file.canRead() && appReadable(file)
+                        && !PrivilegeManager.Staging.needsReadableCopy(context, file)) {
                     cb.onReady(file);
                     return;
                 }
