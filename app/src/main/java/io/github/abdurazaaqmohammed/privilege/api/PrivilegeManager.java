@@ -526,6 +526,10 @@ public final class PrivilegeManager {
 
         public static boolean isAndroidDataPath(File f) { return ShizukuFile.isAndroidDataPath(f); }
 
+        public static boolean isRestrictedAndroidDataPath(String path) { return ShizukuFile.isRestrictedAndroidDataPath(path); }
+
+        public static boolean isRestrictedAndroidDataPath(File f) { return ShizukuFile.isRestrictedAndroidDataPath(f); }
+
         public static File[] tryList(Context context, File folder) { return ShizukuFile.tryList(context, folder); }
 
         public static boolean involvesShizukuPath(File src, File dest) { return ShizukuFileOps.involvesShizukuPath(src, dest); }
@@ -737,6 +741,8 @@ public final class PrivilegeManager {
         public static boolean grantWriteSecureViaRoot(Context context) { return RootPermissionHelper.grantWriteSecureViaRoot(context); }
 
         public static boolean enableAccessibilityForViaElevated(Context context, String serviceClass) { return RootPermissionHelper.enableAccessibilityForViaElevated(context, serviceClass); }
+
+        public static boolean disableAccessibilityViaRoot(Context context) { return RootPermissionHelper.disableAccessibilityViaRoot(context); }
 
         public static boolean tryAutoGrantInspector(Context context) { return RootPermissionHelper.tryAutoGrantInspector(context); }
 

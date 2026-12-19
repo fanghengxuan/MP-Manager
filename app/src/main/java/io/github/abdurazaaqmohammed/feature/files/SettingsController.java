@@ -38,6 +38,7 @@ import io.github.abdurazaaqmohammed.ui.main.PaneHighlightView;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.ui.main.UIHelper;
 import io.github.abdurazaaqmohammed.util.archive.ArchiveStagingStore;
+import io.github.abdurazaaqmohammed.util.archive.CompressionLevelLabels;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.RecycleBin;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -276,7 +277,7 @@ public class SettingsController {
                 } catch (Exception ignored) {
                 }
                 String text;
-                if (mode == null || mode.isEmpty()) {
+                if (mode == null || mode.isEmpty() || "follow".equals(mode)) {
                     text = activity.getString(R.string.accent_follow_material);
                 } else if ("custom".equals(mode)) {
                     int color = PreferenceManager.getDefaultSharedPreferences(activity)
@@ -284,9 +285,10 @@ public class SettingsController {
                     text = activity.getString(R.string.accent_custom_value,
                             String.format("#%06X", color & 0xFFFFFF));
                 } else if (mode.startsWith("preset:")) {
-                    text = mode.substring("preset:".length());
+                    text = ThemeRegistry.accentPresetLabel(activity,
+                            mode.substring("preset:".length()));
                 } else {
-                    text = mode;
+                    text = ThemeRegistry.accentPresetLabel(activity, mode);
                 }
                 accentValue.setText(text);
             };
@@ -1034,6 +1036,15 @@ public class SettingsController {
         String current = AppCompatDelegate.getApplicationLocales().toLanguageTags();
         int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
+        updateImportedPackControls(root);
+        View importPackBtn = root.findViewById(R.id.importLanguagePackBtn);
+        if (importPackBtn != null) {
+            importPackBtn.setOnClickListener(v -> pickLanguagePack(root));
+        }
+        View removePackBtn = root.findViewById(R.id.removeLanguagePackBtn);
+        if (removePackBtn != null) {
+            removePackBtn.setOnClickListener(v -> confirmRemoveImportedPack(root));
+        }
         languageTv.setOnItemClickListener((p, v, pos, id) -> {
             String targetTag = langTags[pos];
             LocaleListCompat targetLocales = targetTag.isEmpty()
@@ -1053,6 +1064,81 @@ public class SettingsController {
             }
             applyLanguageChoice(targetTag, false);
         });
+    }
+
+    private void updateImportedPackControls(ViewFinder root) {
+        View removePackBtn = root.findViewById(R.id.removeLanguagePackBtn);
+        if (removePackBtn == null) return;
+        String activeTag = LanguagePacks.activeTag(activity);
+        boolean hasCustom = LanguagePacks.customPackForTag(activity, activeTag) != null;
+        removePackBtn.setVisibility(hasCustom ? View.VISIBLE : View.GONE);
+    }
+
+    private void pickLanguagePack(ViewFinder root) {
+        FilePickerDialog.Properties props = new FilePickerDialog.Properties();
+        props.selection_mode = FilePickerDialog.SINGLE_MODE;
+        props.selection_type = FilePickerDialog.FILE_SELECT;
+        props.root = Environment.getExternalStorageDirectory();
+        props.extensions = new String[]{"json"};
+        props.preferenceKey = "settings_language_pack_import";
+        FilePickerDialog picker = new FilePickerDialog(activity, props);
+        picker.setTitle(activity.getString(R.string.language_pack_import));
+        picker.setDialogSelectionListener(files -> {
+            if (files == null || files.length == 0 || files[0] == null) return;
+            importLanguagePack(new File(files[0]), root);
+        });
+        picker.show();
+    }
+
+    private void importLanguagePack(File file, ViewFinder root) {
+        int generationBefore = LanguagePacks.generation();
+        AppExecutors.io().execute(() -> {
+            String packName;
+            try {
+                packName = LanguagePacks.importPack(activity.getApplicationContext(), file);
+            } catch (Exception e) {
+                String detail = e.getMessage() == null ? e.toString() : e.getMessage();
+                AppExecutors.runOnUiIfAlive(activity, () -> MpFeedback.show(activity,
+                        activity.getString(R.string.language_pack_import_failed, detail), null));
+                return;
+            }
+            final String imported = packName;
+            AppExecutors.runOnUiIfAlive(activity, () -> {
+                updateImportedPackControls(root);
+                MpFeedback.show(activity, activity.getString(
+                        R.string.language_pack_import_success, imported), null);
+                if (LanguagePacks.generation() != generationBefore
+                        && !activity.isFinishing() && !activity.isDestroyed()) {
+                    activity.recreate();
+                }
+            });
+        });
+    }
+
+    private void confirmRemoveImportedPack(ViewFinder root) {
+        String activeTag = LanguagePacks.activeTag(activity);
+        String packName = LanguagePacks.customPackForTag(activity, activeTag);
+        if (packName == null) return;
+        AlertDialog dialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+                .setTitle(R.string.language_pack_remove_imported)
+                .setMessage(R.string.language_pack_remove_imported_confirm)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    int generationBefore = LanguagePacks.generation();
+                    AppExecutors.io().execute(() -> {
+                        LanguagePacks.removeCustomPack(activity.getApplicationContext(), packName);
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            updateImportedPackControls(root);
+                            MpFeedback.show(activity, activity.getString(
+                                    R.string.language_pack_remove_imported_done), null);
+                            if (LanguagePacks.generation() != generationBefore
+                                    && !activity.isFinishing() && !activity.isDestroyed()) {
+                                activity.recreate();
+                            }
+                        });
+                    });
+                })
+                .setNegativeButton(android.R.string.cancel, null));
+        applyChrome(dialog);
     }
 
     private void downloadLanguagePackAndApply(String targetTag, String packTag) {
@@ -1663,6 +1749,23 @@ public class SettingsController {
         retentionTv.setOnItemClickListener((p, v, pos, id) ->
                 RecycleBin.setRetentionDays(activity, retentionChoices[pos]));
 
+        AutoCompleteTextView conflictNamingTv = root.findViewById(R.id.conflictNamingStyleTv);
+        List<String> conflictNamingLabels = new ArrayList<>();
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_underscore));
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_paren));
+        conflictNamingLabels.add(activity.getString(R.string.conflict_naming_timestamp));
+        conflictNamingTv.setAdapter(dropdownAdapter(conflictNamingLabels));
+        String savedNaming = settings.getString(
+                UiPrefs.CONFLICT_NAMING_KEY, UiPrefs.CONFLICT_NAMING_DEFAULT);
+        int namingIdx = UiPrefs.CONFLICT_NAMING_PAREN.equals(savedNaming) ? 1
+                : UiPrefs.CONFLICT_NAMING_TIMESTAMP.equals(savedNaming) ? 2 : 0;
+        conflictNamingTv.setText(conflictNamingLabels.get(namingIdx), false);
+        conflictNamingTv.setOnItemClickListener((p, v, pos, id) ->
+                settings.edit().putString(UiPrefs.CONFLICT_NAMING_KEY,
+                        pos == 1 ? UiPrefs.CONFLICT_NAMING_PAREN
+                                : pos == 2 ? UiPrefs.CONFLICT_NAMING_TIMESTAMP
+                                : UiPrefs.CONFLICT_NAMING_UNDERSCORE).apply());
+
         TextView recycleBinPathTv = root.findViewById(R.id.recycleBinPathTv);
         recycleBinPathTv.setText(RecycleBin.binDir(activity).getPath());
         root.findViewById(R.id.pickRecycleBinBtn).setOnClickListener(v ->
@@ -1701,9 +1804,16 @@ public class SettingsController {
         for (CompressionLevel cl : CompressionLevel.values()) {
             levels.add(cl.name());
         }
-        compressTv.setAdapter(dropdownAdapter(levels));
-        compressTv.setText(settings.getString("compressLevel",
-                CompressionLevel.NO_COMPRESSION.name()), false);
+        List<String> labels = new ArrayList<>();
+        for (String level : levels) {
+            labels.add(CompressionLevelLabels.label(activity, level));
+        }
+        compressTv.setAdapter(dropdownAdapter(labels));
+        String storedLevel = settings.getString("compressLevel",
+                CompressionLevel.NO_COMPRESSION.name());
+        int storedIndex = levels.indexOf(storedLevel);
+        compressTv.setText(labels.get(storedIndex >= 0 ? storedIndex
+                : levels.indexOf(CompressionLevel.NO_COMPRESSION.name())), false);
         compressTv.setOnItemClickListener((p, v, pos, id) ->
                 settings.edit().putString("compressLevel", levels.get(pos)).apply());
     }
@@ -1939,8 +2049,8 @@ public class SettingsController {
             if (rootOn) rootStatusTv.setText(
                     PrivilegeManager.Root.peekRootAvailable(activity) == null
                             ? labelChecking
-                            : (rootReady ? activity.getString(R.string.root) + " - " + activity.getString(R.string.elevated_status_available)
-                                         : activity.getString(R.string.root) + " - " + labelUnavailable));
+                            : (rootReady ? activity.getString(R.string.root_channel) + " - " + activity.getString(R.string.elevated_status_available)
+                                         : activity.getString(R.string.root_channel) + " - " + labelUnavailable));
             if (dhizukuOn) {
                 if (dhizukuAvail == null) dhizukuStatusTv.setText(labelChecking);
                 else if (!dhizukuAvail) dhizukuStatusTv.setText(labelDhizukuNotInstalled);

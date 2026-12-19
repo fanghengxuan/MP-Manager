@@ -18,8 +18,26 @@ public class LanguagePacksTagTest {
         assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-MO"));
         assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-Hant-MO"));
         assertEquals("zh-CN", LanguagePacks.normalizeTag("zh-SG"));
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-TW"));
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-Hant-TW"));
+        // Chinese ships as bundled zh-rCN resources; no pack download.
+        assertNull(LanguagePacks.packNameForTag("zh-TW"));
+        assertNull(LanguagePacks.packNameForTag("zh-Hant-TW"));
+    }
+
+    @Test
+    public void packNamesNormalizeAliases() {
+        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh-CN"));
+        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh-rCN"));
+        assertEquals("zh-rCN", LanguagePacks.normalizePackName("zh_CN"));
+        assertEquals("in", LanguagePacks.normalizePackName("id"));
+        assertEquals("in", LanguagePacks.normalizePackName("in"));
+        assertEquals("de", LanguagePacks.normalizePackName("de"));
+        assertNull(LanguagePacks.normalizePackName("xx"));
+        assertNull(LanguagePacks.normalizePackName(""));
+        assertNull(LanguagePacks.normalizePackName(null));
+        assertEquals("zh-CN", LanguagePacks.tagForPackName("zh-rCN"));
+        assertEquals("de", LanguagePacks.tagForPackName("de"));
+        assertEquals("id", LanguagePacks.tagForPackName("in"));
+        assertNull(LanguagePacks.tagForPackName("xx"));
     }
 
     @Test
@@ -29,7 +47,9 @@ public class LanguagePacksTagTest {
         assertEquals("id", LanguagePacks.normalizeTag("in"));
         assertEquals("id", LanguagePacks.normalizeTag("id-ID"));
         assertEquals("ja", LanguagePacks.normalizeTag("ja-JP"));
-        assertEquals("zh-rCN", LanguagePacks.packNameForTag("zh-CN"));
+        // Chinese resolves through the bundled zh-rCN resources, so the
+        // pack lookup intentionally returns null.
+        assertNull(LanguagePacks.packNameForTag("zh-CN"));
         assertEquals("in", LanguagePacks.packNameForTag("id"));
         assertNull(LanguagePacks.normalizeTag("en"));
         assertNull(LanguagePacks.normalizeTag("en-US"));
