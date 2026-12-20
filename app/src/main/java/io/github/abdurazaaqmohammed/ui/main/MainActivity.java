@@ -856,11 +856,19 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             hl.setAdapter(historyAdapter = new HistoryAdapter(this, navigation.historyFor(lastPaneSelected == 1)));
             hl.setOnItemClickListener((parent, view, position, id) -> {
                 try {
+                    if (bookmarksUI.handleHistoryItemClick(position)) return;
                     NavigationHistoryEntry entry = historyAdapter.getItem(position);
                     if (entry == null) return;
                     navigation.jumpTo(entry, lastPaneSelected == 1);
                     closeBookmarksDrawer();
                 } catch (Exception ignored) {
+                }
+            });
+            hl.setOnItemLongClickListener((parent, view, position, id) -> {
+                try {
+                    return bookmarksUI.handleHistoryItemLongClick(position, view);
+                } catch (Exception ignored) {
+                    return false;
                 }
             });
             historyList = hl;
@@ -877,6 +885,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         if (bookmarksUI != null) {
             bookmarksUI.setDrawerVisible(false);
             bookmarksUI.exitOrganizeModeIfActive();
+            bookmarksUI.exitHistoryBatchModeIfActive();
         }
     }
 
@@ -1019,11 +1028,14 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     }
 
     private void startUiAnalysisServiceInternal() {
+        boolean alreadyRunning = DataRepository.getInstance().getAppState().isRunning();
         DataRepository.getInstance().updateStatus(true);
         Intent intent = new Intent(this, PackageMonitoringService.class);
         startService(intent);
-        bindService(intent, serviceConnection, BIND_AUTO_CREATE);
-        new ServiceManager(this).show();
+        if (!isServiceBound) {
+            isServiceBound = bindService(intent, serviceConnection, BIND_AUTO_CREATE);
+        }
+        if (!alreadyRunning) new ServiceManager(this).show();
         DataRepository.getInstance().updateData(getPackageName(), this.getClass().getName());
     }
 
@@ -1130,7 +1142,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            isServiceBound = false;
+            // Keep the binding flag until unbindService runs.
         }
     };
     private boolean isServiceBound = false;
@@ -1356,6 +1368,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     bookmarksUI.setDrawerVisible(settledOpen);
                     if (newState == BottomSheetBehavior.STATE_HIDDEN) {
                         bookmarksUI.exitOrganizeModeIfActive();
+                        bookmarksUI.exitHistoryBatchModeIfActive();
                     }
                 }
             }
@@ -2241,6 +2254,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     @Override
     public void onBackPressed() {
+        // Launched on top of another screen (e.g. App Manager locating a package):
+        // pop this instance normally so the caller underneath becomes visible.
+        // Skips the file-list go-up / double-press-to-exit handling below.
+        if (getIntent() != null && getIntent().getBooleanExtra("back_pops_to_caller", false)) {
+            super.onBackPressed();
+            return;
+        }
         // Same-pane paste mode ends on back before any navigation happens.
         if (samePanePaste.onBackPressed()) {
             updateBuildButtons();
@@ -5766,6 +5786,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             legacyResetDialog.dismiss();
         }
         legacyResetDialog = null;
+        if (uiAnalysisFlow != null) uiAnalysisFlow.onDestroy();
         stopBatteryMonitor();
         // Drop any in-flight background listing so it never touches dead views.
         invalidatePaneLoad(true);
@@ -5793,24 +5814,16 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         } catch (Exception ignored) {
         }
         sidebar.unregister();
+        // Keep PackageMonitoringService running when Android destroys this
+        // Activity, so a UI Analysis session survives task removal. The
+        // overlay, the notification, and the full exit path stop it.
         if (isServiceBound) {
             try {
-                getApplicationContext().unbindService(serviceConnection);
+                unbindService(serviceConnection);
             } catch (RuntimeException ignored) {
                 // The connection is already gone after a relaunch.
             }
             isServiceBound = false;
-            // This activity owns the layout-inspector session (see
-            // startLayoutInspector): stop its sticky UsageStats polling so it
-            // doesn't keep running in the background after the app is gone.
-            try {
-                stopService(new Intent(this, PackageMonitoringService.class));
-            } catch (Exception ignored) {
-            }
-            try {
-                DataRepository.getInstance().updateStatus(false);
-            } catch (Exception ignored) {
-            }
         }
         super.onDestroy();
     }
@@ -5898,7 +5911,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         }
         try {
             if (isServiceBound) {
-                getApplicationContext().unbindService(serviceConnection);
+                unbindService(serviceConnection);
                 isServiceBound = false;
             }
         } catch (Exception ignored) {
