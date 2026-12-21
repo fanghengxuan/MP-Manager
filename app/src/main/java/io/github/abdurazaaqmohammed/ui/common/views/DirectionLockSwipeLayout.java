@@ -18,10 +18,14 @@ import androidx.viewpager2.widget.ViewPager2;
  */
 public class DirectionLockSwipeLayout extends FrameLayout {
 
-    private static final float HORIZONTAL_RATIO = 1.2f;
-    private static final int MODE_UNDECIDED = 0;
-    private static final int MODE_HORIZONTAL = 1;
-    private static final int MODE_VERTICAL = 2;
+    /**
+     * The vertical movement must be this many times the horizontal one to win.
+     * A slightly diagonal swipe therefore switches pages instead of scrolling.
+     */
+    private static final float VERTICAL_LOCK_RATIO = 2f;
+    static final int MODE_UNDECIDED = 0;
+    static final int MODE_HORIZONTAL = 1;
+    static final int MODE_VERTICAL = 2;
 
     private final int touchSlop;
     private ViewPager2 pager;
@@ -50,6 +54,15 @@ public class DirectionLockSwipeLayout extends FrameLayout {
     }
 
     @Override
+    public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+        // A scrolling child asks to keep the gesture. Keep the horizontal lock
+        // possible until the drag is clearly vertical.
+        if (mode == MODE_VERTICAL || !disallowIntercept) {
+            super.requestDisallowInterceptTouchEvent(disallowIntercept);
+        }
+    }
+
+    @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         ViewPager2 target = pager;
         if (target == null || !target.isUserInputEnabled() || !hasMultiplePages(target)) {
@@ -70,19 +83,32 @@ public class DirectionLockSwipeLayout extends FrameLayout {
         if (action != MotionEvent.ACTION_MOVE) return false;
         if (mode == MODE_HORIZONTAL) return true;
         if (mode == MODE_VERTICAL) return false;
-        float dx = ev.getX() - downX;
-        float dy = ev.getY() - downY;
-        float adx = Math.abs(dx);
-        float ady = Math.abs(dy);
-        if (adx < touchSlop && ady < touchSlop) return false;
-        if (adx > ady * HORIZONTAL_RATIO && target.beginFakeDrag()) {
+        int axis = resolveAxis(ev.getX() - downX, ev.getY() - downY, touchSlop);
+        if (axis == MODE_VERTICAL) {
+            mode = MODE_VERTICAL;
+            return false;
+        }
+        if (axis == MODE_HORIZONTAL && target.beginFakeDrag()) {
             mode = MODE_HORIZONTAL;
             fakeDragging = true;
             lastX = downX;
             return true;
         }
-        mode = MODE_VERTICAL;
         return false;
+    }
+
+    /**
+     * Resolves the axis of a drag from its offset.
+     * Horizontal wins when it passed the touch slop and vertical is not
+     * clearly larger. Vertical needs two touch slops, so a diagonal start
+     * can still become horizontal. An ambiguous drag stays undecided.
+     */
+    static int resolveAxis(float dx, float dy, int touchSlop) {
+        float adx = Math.abs(dx);
+        float ady = Math.abs(dy);
+        if (adx >= touchSlop && ady <= adx * VERTICAL_LOCK_RATIO) return MODE_HORIZONTAL;
+        if (ady >= touchSlop * 2 && ady > adx * VERTICAL_LOCK_RATIO) return MODE_VERTICAL;
+        return MODE_UNDECIDED;
     }
 
     @Override
