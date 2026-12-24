@@ -31,7 +31,6 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 
 import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
@@ -40,7 +39,6 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.ui.main.RightMenuAdapter;
-import io.github.codehasan.colorpicker.extensions.Extensions;
 
 import io.github.abdurazaaqmohammed.ui.viewer.PlayerManager;
 import io.github.abdurazaaqmohammed.ui.viewer.MediaItem;
@@ -590,6 +588,9 @@ public class RightMenuController {
                 }
                 return true;
             }
+            case RightMenuOrder.RESIZE_PANES:
+                activity.setPaneResizeMode(true);
+                return true;
             case RightMenuOrder.SWAP_PANES: {
                 File temp = activity.pane1Folder;
                 activity.pane1Folder = activity.pane2Folder;
