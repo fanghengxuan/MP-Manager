@@ -1596,6 +1596,12 @@ Strings are sent to the external service you configured.</string>
     <string name="arsc_translation_no_strings">No string resources found</string>
     <string name="arsc_translation_applied">Applied %1$d string change(s)</string>
     <string name="accent_follow_system">System</string>
+    <string name="accent_monochrome">Monochrome</string>
+    <string name="accent_disabled_in_black">Disabled in Pure Black</string>
+    <string name="monet_style_soft">Soft</string>
+    <string name="monet_style_tonal">Tonal</string>
+    <string name="monet_style_vibrant">Vibrant</string>
+    <string name="monet_hue_label">Hue</string>
     <string name="accent_custom">Custom</string>
     <string name="accent_preset_purple">Purple</string>
     <string name="accent_preset_blue">Blue</string>
@@ -3554,6 +3560,31 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="run_script">Run script</string>
     <string name="run_script_confirm">Do you want to run this script?\n\n%s</string>
     <string name="shell_mode_status">Working Mode: %s</string>
+    <string name="packs_settings_title">Packs and downloads</string>
+    <string name="packs_settings_summary">Manage optional packages and languages.</string>
+    <string name="packs_download_all_missing">Download missing packages</string>
+    <string name="packs_download">Download</string>
+    <string name="packs_delete">Delete</string>
+    <string name="packs_installed_size">Installed • %1$s</string>
+    <string name="packs_not_installed">Not installed</string>
+    <string name="packs_not_installed_size">Not installed ? %1$s</string>
+    <string name="packs_nothing_missing">All packages are already installed.</string>
+    <string name="packs_delete_confirm">Delete %1$s? This frees %2$s.</string>
+    <string name="packs_deleted_name">Deleted %1$s.</string>
+    <string name="packs_delete_failed_name">Could not delete %1$s.</string>
+    <string name="packs_item_mupdf">MuPDF Reader</string>
+    <string name="packs_item_aapt2">AAPT2 Binary</string>
+    <string name="packs_item_codec">Video codecs (LibVLC)</string>
+    <string name="packs_select_title">Select packages to download</string>
+    <string name="packs_section_tools">Packages</string>
+    <string name="packs_section_languages">Languages</string>
+    <string name="packs_download_selected">Download selected</string>
+    <string name="packs_none_selected">No packages selected.</string>
+    <string name="packs_downloading_all">Downloading packages…</string>
+    <string name="packs_download_cancelled">Download cancelled. Ready: %1$d</string>
+    <string name="packs_download_finished">Packages ready: %1$d, failed: %2$d</string>
+    <string name="packs_download_finished_failed">Downloaded: %1$d\nFailed:\n%2$s</string>
+    <string name="shell_run_as_root">Run as root</string>
 
     <string name="extracted_versions">Extracted Versions</string>
     <string name="protected_app_warning_title">Warning: Protected App</string>
@@ -3562,8 +3593,6 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="protected_banner">⚠️ Protected: %1$s</string>
     <string name="back_navigates_folders">Back button navigates folders</string>
     <string name="back_navigates_folders_summary">Turn off to exit with two Back presses without retracing folder history. The on-screen navigation buttons still work.</string>
-    <string name="compress_path_display">Compress path display</string>
-    <string name="compress_path_display_summary">Overlong paths compress to head…/current folder, using as much of the bar as fits. Off keeps the scrolling marquee.</string>
     <string name="show_file_permissions">Show permissions instead of dates outside shared storage</string>
     <string name="icon_tap_toggles_selection">Tap file icon to select/deselect (tap name to open)</string>
     <string name="checksum_generate_sfv">Generate .sfv (CRC32)</string>
@@ -3602,7 +3631,10 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="image_options_message">Image Type: %1$s%2$s\n\nWould you like to browse and explore the filesystem contents or open with an external app?</string>
     <string name="image_explorer_title">System Image Explorer</string>
     <string name="image_browse_files">Browse Files</string>
-    <string name="use_3d_icons_title">3D Icons</string>
+    <string name="file_icon_style_title">Icon style</string>
+    <string name="icon_style_classic">Classic</string>
+    <string name="icon_style_modern">Modern</string>
+    <string name="icon_style_3d">3D</string>
     
     <!-- Launcher icon customization (activity-alias based; see LauncherIconHelper). -->
     <string name="app_icon_title">App Icon</string>
@@ -4242,9 +4274,12 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="archive_exit_ignore">Ignore</string>
     <string name="archive_exit_stay">Stay</string>
     <string name="archive_pending_changes_title">Pending changes (%1$d)</string>
+    <string name="archive_pending_selected_title">Selected (%1$d/%2$d)</string>
     <string name="archive_discard_all">Discard all</string>
     <string name="archive_discard_all_confirm">Discard all %2$d unsaved change(s) in %1$s?</string>
     <string name="archive_undo_change">Undo</string>
+    <string name="archive_undo_selected">Undo (%1$d)</string>
+    <string name="archive_undo_selected_confirm">Undo %1$d selected change(s) in %2$s?</string>
     <string name="archive_save_now">Save now</string>
     <string name="archive_save_apk_message">Save %1$d pending change(s) to %2$s?</string>
     <string name="archive_saving_changes">Saving %1$d change(s) to %2$s…</string>

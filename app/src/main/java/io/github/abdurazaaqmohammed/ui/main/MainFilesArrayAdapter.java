@@ -42,6 +42,7 @@ import io.github.abdurazaaqmohammed.re.compare.CompareTextActivity;
 import io.github.abdurazaaqmohammed.re.compare.CompareZipDialog;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.common.views.FileNameTextView;
 import io.github.abdurazaaqmohammed.ui.editor.ChecksumDialogs;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.SwipeTouchListener;
@@ -840,12 +841,15 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             entry = (ZipEntryInfo) item;
             iconLoader.setupZipEntryView(entry, holder.fileIconView, holder.fileDateView);
             file = null;
-            holder.fileNameView.setText(fileName = entry.getName());
+            FileNameTextView.setFileName(holder.fileNameView, fileName = entry.getName(), entry.isDirectory());
             if (holder.appBadgeView != null) holder.appBadgeView.setVisibility(View.GONE);
         } else {
             entry = null;
             file = (File) item;
-            holder.fileNameView.setText(fileName = (position == 0 ? ".." : file.getName()));
+            FileNameTextView.setFileName(
+                    holder.fileNameView,
+                    fileName = (position == 0 ? ".." : file.getName()),
+                    position == 0 || isDirCached(file));
             if (position == 0) {
                 iconLoader.setupUpView(holder.fileIconView, holder.fileDateView);
                 if (holder.appBadgeView != null) holder.appBadgeView.setVisibility(View.GONE);
@@ -1843,7 +1847,7 @@ final View.OnClickListener originalClickListener;
                             AppExecutors.runOnUiIfAlive(context, () -> {
                                 context.reloadCurrentFolder();
                                 if (context.isSameLocationInPanes()) {
-                                    context.reloadPane(!pane1, false);
+                                    context.reloadPane(!pane1, true);
                                 }
                             });
                             break;
@@ -1973,8 +1977,8 @@ final View.OnClickListener originalClickListener;
                         case FileMenuOrder.PIN_FOLDER:
                             FolderPins.set(context, s.foldersToPin, !s.removePin);
                             clearSelection();
-                            context.reloadPane(pane1, false);
-                            if (context.isSameLocationInPanes()) context.reloadPane(!pane1, false);
+                            context.reloadPane(pane1, true);
+                            if (context.isSameLocationInPanes()) context.reloadPane(!pane1, true);
                             Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.ACTION);
                             break;
                         case FileMenuOrder.SYMLINK:
@@ -1991,7 +1995,7 @@ final View.OnClickListener originalClickListener;
                                 clearSelection();
                                 context.reloadCurrentFolder();
                                 if (context.isSameLocationInPanes()) {
-                                    context.reloadPane(!pane1, false);
+                                    context.reloadPane(!pane1, true);
                                 }
                             });
                             break;
@@ -2197,7 +2201,7 @@ final View.OnClickListener originalClickListener;
     private void reloadAfterToolChange() {
         AppExecutors.runOnUiIfAlive(context, () -> {
             context.reloadCurrentFolder();
-            if (context.isSameLocationInPanes()) context.reloadPane(!pane1, false);
+            if (context.isSameLocationInPanes()) context.reloadPane(!pane1, true);
         });
     }
 
