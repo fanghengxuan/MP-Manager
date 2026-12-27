@@ -41,7 +41,6 @@ import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
@@ -391,7 +390,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                         if (finalText != null) {
                             AppExecutors.runOnUiIfAlive(act, () -> {
                                 if (editor != null && !finalText.equals(editor.getText().toString())) {
-                                    editor.setText(finalText);
+                                    replaceTextUndoable(finalText);
                                     if (callback != null) callback.onContentModified(className);
                                     else if (act instanceof DexEditorActivity dexActivity) {
                                         dexActivity.onContentModified(className);
@@ -481,7 +480,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                     pendingJsonTranslationFile.getAbsolutePath());
             if (completed != null && editor != null) {
                 if (!completed.equals(editor.getText().toString())) {
-                    editor.setText(completed);
+                    replaceTextUndoable(completed);
                     if (callback != null) callback.onContentModified(className);
                     else if (activity instanceof DexEditorActivity dexActivity) {
                         dexActivity.onContentModified(className);
@@ -724,7 +723,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             if (isSmali) updateSmaliCursorInfo();
         });
 
-        new Handler(Looper.getMainLooper()).post(() -> {
+        AppExecutors.mainHandler().post(() -> {
             if (!isAdded()) return;
             updateEditorUI();
             loadEditorSettings(true);
@@ -922,9 +921,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 }
             }
         }
-        new Handler(Looper.getMainLooper()).post(() -> isInitializing = false);
+        AppExecutors.mainHandler().post(() -> isInitializing = false);
         if (!skipRestorePosition && !pendingInFlight && positionManager != null) {
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            AppExecutors.mainHandler().postDelayed(() -> {
                 try {
                     EditorPositionManager.Position pos = positionManager.getPosition(className);
                     if (pos != null && pos.lineno >= 0 && pos.lineno < editor.getText().getLineCount()) {
@@ -944,7 +943,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     private void retryPendingNavigation(final int attempt) {
         if (consumePendingNavigation()) return;
         if (attempt >= 30) return; // ~3s; the pending info stays for later attempts
-        new Handler(Looper.getMainLooper()).postDelayed(() -> retryPendingNavigation(attempt + 1), 100);
+        AppExecutors.mainHandler().postDelayed(() -> retryPendingNavigation(attempt + 1), 100);
     }
 
     /**
@@ -989,19 +988,12 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         editor.setLineSpacing(2.0f, 1.1f);
         editor.setLineNumberMarginLeft(2f);
         applyWordWrapPreference();
-        if (loadTypeface) {
-            Typeface typeface = savedFont.equals("normal") ? Typeface.DEFAULT : Typeface.MONOSPACE;
+        String currentFont = SettingsFragment.getFontType(requireContext());
+        if (loadTypeface || !savedFont.equals(currentFont)) {
+            Typeface typeface = "normal".equals(currentFont) ? Typeface.DEFAULT : Typeface.MONOSPACE;
             editor.setTypefaceText(typeface);
             editor.setTypefaceLineNumber(typeface);
-        } else {
-            if (!savedFont.equals(SettingsFragment.getFontType(requireContext()))) {
-                Typeface typeface = savedFont.equals("normal") ? Typeface.MONOSPACE : Typeface.DEFAULT;
-                editor.setTypefaceText(typeface);
-                editor.setTypefaceLineNumber(typeface);
-                savedFont = SettingsFragment.getFontType(requireContext());
-                isReload = true;
-                reloadText();
-            }
+            savedFont = currentFont;
         }
         TextActionWindow actionWindow = new TextActionWindow(editor, new TextActionCallback(className));
         actionWindow.setExternalRunner(this::launchExternalEditor);
@@ -1015,26 +1007,6 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             }
         } catch (Exception ignored) {
         }
-    }
-
-    private void reloadText() {
-        String code = editor.getText().toString();
-        isInitializing = true;
-        contentApplied = true;
-        try {
-            editor.setText(code);
-        } finally {
-            isInitializing = false;
-        }
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            try {
-                EditorPositionManager.Position pos = positionManager.getPosition(className);
-                if (pos != null && pos.lineno >= 0 && pos.lineno < editor.getText().getLineCount()) {
-                    editor.getCursor().set(pos.lineno, 0);
-                    scrollSelectionIntoView();
-                }
-            } catch (Exception ignored) {}
-        }, 200);
     }
 
     private void updateEditorUI() {
@@ -1365,6 +1337,33 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             contentApplied = false;
             initialContentText = text != null ? text.toString() : null;
         }
+    }
+
+    /**
+     * Replaces the whole buffer as one undoable batch edit. Unlike setText this
+     * preserves undo/redo stacks and marks the tab modified instead of saved.
+     */
+    public boolean replaceTextUndoable(CharSequence text) {
+        if (editor == null || text == null) return false;
+        Content content = editor.getText();
+        String next = text.toString();
+        if (next.contentEquals(content)) return false;
+        int lastLine = content.getLineCount() - 1;
+        int lastColumn = content.getColumnCount(lastLine);
+        content.beginBatchEdit();
+        try {
+            content.replace(0, 0, lastLine, lastColumn, next);
+        } finally {
+            content.endBatchEdit();
+        }
+        updateInteractiveStatusStrip();
+        Activity act = getActivity();
+        if (act instanceof DexEditorActivity dexActivity) {
+            dexActivity.onContentModified(className);
+            dexActivity.handleUndoRedo();
+        }
+        updateUndoRedoButtons();
+        return true;
     }
 
     private static final int AUTO_WORD_WRAP_MAX_CHARS = 4 * 1024 * 1024;
@@ -3281,7 +3280,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             // Content still loading; retry a bounded number of times (a class
             // that fails to load would otherwise spin forever).
             if (attempt < 50) {
-                new Handler(Looper.getMainLooper()).postDelayed(() -> navigateTo(lineNum, column, query, attempt + 1), 100);
+                AppExecutors.mainHandler().postDelayed(() -> navigateTo(lineNum, column, query, attempt + 1), 100);
             }
             return;
         }
@@ -3341,7 +3340,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             return;
         }
         if (attempt >= 15) return;
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        AppExecutors.mainHandler().postDelayed(() -> {
             if (!isAdded() || editor == null) return;
             boolean scrollerBusy = false;
             boolean visible;
@@ -3370,7 +3369,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
 
     public void showMethodFieldList() {
         if (!isSmali) return;
-        new Handler(Looper.getMainLooper()).post(() -> {
+        AppExecutors.mainHandler().post(() -> {
             try {
                 // Snapshot on the UI thread, but write the (potentially large) temp file on a
                 // worker: the navigator reads it back on its own thread, so a UI-thread write
@@ -3381,13 +3380,13 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                     try {
                         saveSmaliCodeToFile(content, tempSmaliPath, null);
                     } catch (final Exception e) {
-                        new Handler(Looper.getMainLooper()).post(() -> {
+                        AppExecutors.mainHandler().post(() -> {
                             if (getContext() != null)
                                 Notify_MT.Notify(getContext(), getString(R.string.error), e.toString(), getString(R.string.close));
                         });
                         return;
                     }
-                    new Handler(Looper.getMainLooper()).post(() -> {
+                    AppExecutors.mainHandler().post(() -> {
                         if (getActivity() instanceof DexEditorActivity)
                             ((DexEditorActivity) getActivity()).showSmaliNavigation(tempSmaliPath, title, cursorLine);
                     });
@@ -3749,7 +3748,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         private final WeakReference<UnifiedEditorFragment> fragmentRef;
         private final String target;
         private final Content text;
-        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final Handler mainHandler = AppExecutors.mainHandler();
 
         ExtractMethodFieldInfoTask(UnifiedEditorFragment fragment, String target) {
             this.fragmentRef = new WeakReference<>(fragment);

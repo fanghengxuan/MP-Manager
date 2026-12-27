@@ -1976,7 +1976,6 @@
     <string name="install_info_never">أبدًا</string>
     <string name="install_info_when_differs">عند اختلاف التوقيع فقط</string>
     <string name="install_info_always">دائمًا</string>
-    <string name="elevated_install">جارٍ التثبيت</string>
 
     <string name="elevated_status_available">متاح</string>
     
@@ -4782,4 +4781,11 @@
     <string name="markdown_preview">معاينة Markdown</string>
     <string name="markdown_preview_desc">عرض العناوين والجداول والروابط والصور بتنسيق واضح</string>
     <string name="markdown_edit_desc">فتح في محرر النصوص لتعديل المحتوى</string>
+    <string name="add_storage">إضافة تخزين</string>
+    <string name="storage_grant_access_hint">انقر لمنح إذن الوصول إلى المجلد</string>
+    <string name="storage_documents_backed">يفتح عبر إذن المستندات</string>
+    <string name="method_cleared">تم مسح الدالة</string>
+    <string name="confirm_delete_selected_count">حذف %1$d عنصرًا محددًا؟ يشمل ذلك الفئات داخل الحزم.</string>
+    <string name="undo_delete_restored">تمت استعادة %1$d فئة</string>
+    <string name="deleted_count">تم حذف %1$d عنصر</string>
 </resources>
