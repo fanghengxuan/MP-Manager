@@ -1,8 +1,8 @@
 # PR #362 follow-up fixes
 
-Status: open repair backlog.
+Status: repairs merged; device acceptance continues.
 Date: 2026-12-30.
-Updated: 2027-01-01.
+Updated: 2027-01-02.
 Review: [PR #362](https://github.com/AbdurazaaqMohammed/MP-Manager/pull/362).
 
 This document records work that remains after the PR review.
@@ -23,7 +23,7 @@ Use separate changes for production repairs and unrelated test maintenance.
 | Baseline replay | 134 selected methods across 77 classes |
 | Initial baseline outcomes | 116 failures, 14 passes, four comparisons inconclusive after a process crash |
 | Candidate focused replay | 19 methods: 16 passed, two failed, one crashed |
-| Latest code check | [CI run 52610485925](https://github.com/AbdurazaaqMohammed/MP-Manager/actions/runs/52610485925) passed at `e74abca6f` |
+| Original code check | [CI run 52610485925](https://github.com/AbdurazaaqMohammed/MP-Manager/actions/runs/52610485925) passed at `e74abca6f` |
 
 The baseline replay used separate instrumentation processes for each selected class.
 The full candidate run used one instrumentation invocation.
@@ -287,7 +287,7 @@ The baseline contains incomplete classes and does not establish complete applica
 
 PR #380 merged at `8d07aafbf`.
 Read [PR_362_REPAIR_RESULTS.md](PR_362_REPAIR_RESULTS.md) for the follow-up repair evidence.
-The repair branch contains these production changes:
+PR #382 merged these production changes at `423bd8bc5`:
 
 | Commit | Repair |
 | --- | --- |
@@ -308,9 +308,320 @@ The API 31 full-suite replay completed 819 methods before an input timeout.
 It recorded 799 passes, 13 failures, and seven assumption skips.
 The later API 31 merge-dialog and native-writeback replay passed all eight methods.
 The API 37 device confirms 16 KiB pages.
-AAPT2 and DjVu still fail ELF alignment checks on that device.
+The source-built AAPT2 pack now passes on that device.
+Read [AAPT2_PACK.md](AAPT2_PACK.md) for source pins and verification limits.
+PR #383 merged the DjVu repair at `6f7a99f26`.
+The repair passes normal consent, verified download, and rendering on both page sizes.
+Read [DJVU_PACK.md](DJVU_PACK.md) for the source and build record.
 Do not close F01 through F10 from these focused results.
 The original API 37 and 16 KiB matrix remains separate.
+
+### Current repair status
+
+The original findings below describe the review baseline.
+Use this table and the repair results for the current status.
+Do not repeat a completed repair only because its original finding remains in this document.
+
+| Item | Completed repair or executed result | Remaining acceptance |
+| --- | --- | --- |
+| F01 | Foreground promotion repair merged; all four writeback cases passed on API 31 and API 37 | Complete ordered device replay |
+| F02 | JNI bindings repaired; AAPT2 and DjVu passed normal provisioning and execution on both page sizes | ARM execution and API 24 certificate-compatible provisioning |
+| F03 | Current domain interfaces and fixture controls replace obsolete test contracts | Complete ordered device replay |
+| F04 | Progress observers use the current dialog contract; ARSC feedback observes Toast and Snackbar | Complete ordered signing and feedback replay |
+| F05 | Shared dialog geometry, theme-pack palettes, fonts, graph chrome, and targets repaired | Complete gallery and device matrix |
+| F06 | Cache-sensitive fixtures, icon comparisons, framework prompts, and lifecycle setup repaired | Complete shared-process replay |
+| F07 | Dirty state, business history transfer, document snapshots, and compilation fixtures repaired | Complete ordered editor replay |
+| F08 | Settings destination and symbol fixtures repaired; API 24 symbol class passed eleven methods | Complete ordered symbol replay |
+| F09 | Bookmark interception, selection fixtures, safety confirmations, network rows, and picker navigation repaired | Complete ordered navigation replay |
+| F10 | DjVu rendered after normal provisioning; fixed-document selection and quote replay passed | Complete ordered reader replay |
+
+PR #386 merged AAPT2 support at `ee4fdc332` after CI run `53146419148` passed.
+PR #389 merged font and ARSC feedback fixture repairs at `f1b62b292` after CI run `53150667632` passed.
+PR #390 merged SQLite picker cancellation at `f19c8cdf9` after CI run `53151724299` passed.
+PR #391 merged gallery frame waits at `4ebabb59d` after CI run `53155648851` passed.
+PR #392 merged signing and media fixture repairs at `4fdae7b23` after CI run `53157562550` passed.
+PR #393 merged reader and feedback fixture repairs at `f967375c5` after CI run `53163160402` passed.
+The signing profile fixture now observes the temporary alias before asynchronous probing can replace it.
+Seven profile tests passed on API 37.
+The media fixture now confirms the immersive tutorial before sending Back to the focused dialog.
+The media, reader feedback, and signing replay passed nine tests on API 37.
+Each post-merge compliance command returned zero.
+The latest two commands reused six cached passing tests.
+Read [PR_362_REPAIR_RESULTS.md](PR_362_REPAIR_RESULTS.md) for exact commands, counts, failures, and scope limits.
+
+The later reader fixtures passed both tests on API 36 and API 37.
+The grouped reader, comparison, and archive-feedback replay passed eleven tests on API 36.
+The original API 36 runner reported 1,204 tests and 44 failures before these later repairs.
+ADB transport loss left only 875 complete protocol records.
+Keep the runner summary separate from the incomplete protocol counts.
+The complete updated ordered matrix remains open.
+The Ukrainian fixture now restores framework application locales before closing settings activities.
+The ordered API 36 locale, feedback, ARSC, and Jiagu group passed sixteen tests.
+A broader replay completed fifty-two tests with one translation feedback observer failure.
+The later focused MCP and translation group passed all seven tests.
+The MCP fixture now waits for the named seeded rule before deletion.
+Keep the ordered translation failure separate from its focused pass.
+PR #397 merged the locale and MCP repairs at `1ad40f717` after CI passed.
+Later ordered locale groups passed eleven tools tests and eight picker, password-manager, accessibility, and gallery tests.
+A fresh API 36 full run uses these merged repairs and the provisioned prerequisites.
+That run found an AAPT2 JNI link failure; compiler diagnostics now appear in assertion messages.
+The API 37 full run retains its earlier source and locale leak.
+A separate ordered AAPT2 replay exposed an inherited file-stream lock during global output flushing.
+The runner now flushes command output only; the native regression test checks both output streams.
+The repaired group completed twenty-three methods: twenty-two passed and one skipped by assumption.
+Both full runs retain their original APKs and failure records.
+The translation feedback fixture now isolates its hint preference and waits for the parsed model.
+Its API 31 signing and translation group passed nine tests.
+The earlier ordered feedback failure remains open pending verification.
+PR #400 merged the translation setup repair at `7dba45b3c` after CI passed.
+The broader API 31 and API 36 replays each passed all fifty-two tests with complete protocol records.
+The API 31 plugin replay passed seven tests after sample installation.
+Neither focused result replaces the active full-suite results.
+The API 36 framework and network replay passed fourteen tests with Samba and working Wi-Fi.
+That replay includes SMB file operations and mDNS discovery.
+Remaining acceptance includes ARM execution and the complete ordered device matrix.
+The API 37 storage replay passed both tests after a disposable virtual volume became available.
+PR #401 merged the media control fixture repair at `570c383a3` after CI passed.
+The earlier API 36 full run completed 1,207 methods with thirteen failures and ten assumption skips.
+The latest selected replay passed thirty-three methods and skipped one by assumption.
+It covers the owning classes for all thirteen failures.
+A new complete API 36 run includes the merged repairs and sample packages.
+Keep the full-run failures, selected passes, and active run separate.
+The new full run exposed a boot fixture loss during CPIO creation.
+The fixture now uses private file storage; the ordered API 36 boot group passed six tests.
+The active full run retains its original APK and boot failure.
+PR #403 merged the boot fixture repair at `1ddbe92da` after CI passed.
+The earlier API 37 run completed 1,207 methods: 883 passed, 312 failed, and twelve skipped by assumption.
+That run retained its earlier source, Ukrainian locale leak, and missing prerequisites.
+The Black settings body failed again in the active API 36 full run.
+A diagnostic selected replay passed 207 methods and skipped four by assumption.
+Its method order matches the first 211 full-run methods exactly.
+Eight separate rendered-chrome repetitions passed, but the full-run failure remains unresolved.
+Keep these selected passes separate from complete acceptance.
+PR #404 merged the settings diagnostics and completed API 37 evidence at `cc710697f` after CI passed.
+The spare full-discovery run passed all four settings methods.
+It later exposed independent MuPDF and stale-root-preference fixture defects.
+The MuPDF fixture now checks its own pack without requiring DjVu.
+The root fixture now confirms unavailability through a completed negative probe.
+The ordered settings, privilege-channel, and MuPDF group passed all ten methods on API 36.
+The main complete run retains its original APK and repeated gray-body failure.
+PR #405 merged the independent runtime fixtures at `b73b6b87b` after CI passed.
+The later API 36 full run exposed another metadata fixture loss beneath application cache.
+The metadata fixture now uses private files and retains its existing cleanup.
+All five metadata methods passed on API 24.
+PR #406 merged the metadata fixture repair at `f6cd2f4c9` after CI run `53222371161` passed.
+Its post-merge compliance command passed six tests.
+Three ordered API 36 replays each passed all ten settings, Open With, and metadata methods.
+The main API 36 runner finished 1,207 tests with fourteen failures.
+Its protocol capture stopped after 1,050 complete methods.
+Same-process runner logs recover 1,184 passes, fourteen failures, and nine assumption skips.
+Keep recovered counts separate from complete protocol evidence.
+The Black settings failure reproduces with keyboard focus on the pager outside touch mode.
+A touch-mode screenshot records the expected black surface on the same device.
+The screenshot fixture now sets touch mode and restores the previous mode afterward.
+The Open With fixture now waits for popup detachment and dialog focus before sending Back.
+All original color, preference, and Back-dismissal assertions remain.
+The second full API 36 run retains its original APK and failure evidence.
+PR #407 merged the input fixture repairs at `95698b449` after CI run `53229625633` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+A later 35-method replay passed 34 methods and skipped SMB because its fixture argument was absent.
+The ordered network and OCR replay then passed all twenty methods with the SMB fixture argument.
+The replay covers real SMB file operations and the classes immediately before the earlier OCR failure.
+The earlier full API 36 run uses merged commit `95698b449` and the provisioned prerequisites.
+Its protocol and runner logs remain separate from the earlier full-run evidence.
+
+
+### Later complete run and Logcat fixture isolation
+
+The second API 36 full run completed 1,207 methods in 10,623.488 seconds.
+It recorded 1,190 passes, five failures, and twelve assumption skips.
+The parser returned one with complete protocol records and no process crash.
+The run predates the metadata and input fixture repairs from PRs #406 and #407.
+The latest merged full run passed metadata, Open With, all settings methods, OCR capture, and translation keyboard behavior.
+That run remains active and retains three Logcat dialog failures.
+Historical crash capture produced existing crash entries and notification overlays during dialog taps.
+The Logcat dialog fixture now disables automatic crash collection and clears its isolated crash list before launch.
+It restores the crash preferences and detector configuration after cleanup.
+The change retains real taps, seeded crash dialogs, clipboard checks, and preference assertions.
+The repaired class passed four methods on API 31.
+Ordered Logcat dialog and page replays passed six methods on API 31 and six methods on API 36.
+These selected passes do not replace the active full-run failures.
+
+
+### Keyboard prerequisite and OCR provisioning
+
+PR #409 merged the Logcat fixture isolation at `d3bd7bbcf` after CI run `53240778313` passed.
+Its post-merge compliance command returned zero with six passing tests.
+The later nine-method replay passed seven methods and reproduced OCR startup and keyboard prerequisite failures.
+The OCR screen reported a missing optional runtime pack despite staged model files.
+The provisioned runtime, capture, and keyboard group then passed all three methods.
+
+The keyboard fixture now enables the virtual keyboard and restores its previous setting after the test.
+The repaired keyboard method passed on API 31 and API 36.
+The API 31 setting remained one; the API 36 setting returned to zero.
+PR #410 merged the keyboard fixture repair at `e3aaf402a` after CI run `53241987866` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+
+The latest full run uses the same tested source as PR #410 and includes both fixture repairs.
+Its first attempt stopped after Android system_server crashed during a heap suspension timeout.
+That attempt completed 260 methods: 256 passed and four skipped by assumption.
+It recorded no completed test failures and does not establish complete acceptance.
+The recovered emulator now runs a separate retry with the same APKs.
+
+The complete device matrix remains open.
+
+### DocumentsUI startup readiness
+
+The API 36 run at `95698b449` completed 1,207 methods with 1,192 passes, five failures, and ten assumption skips.
+Three Logcat failures predate PR #409.
+The reader picker failed before DocumentsUI finished starting.
+The system displayed DocumentsUI after 20.608 seconds while the test allowed fifteen seconds.
+The production provider timed out during publication; the test leaves that installed package unchanged.
+
+The reader fixture now allows forty-five seconds for the storage-roots control.
+It retains folder selection, library rescan, and persisted-tree assertions.
+The repaired picker passed on API 31 after System UI recovered.
+The ordered library and picker group passed both tests on API 36.
+The same full run also failed during text comparison fixture readiness.
+
+
+
+
+### Comparison source fixture isolation
+
+PR #411 merged the DocumentsUI wait repair at `0fde83e8c` after CI run `53254570350` passed.
+Its post-merge compliance command returned zero with six passing tests.
+The comparison diagnostic replay completed five methods with four passes and one setup failure.
+Both source files no longer existed when the setup assertion failed.
+MainActivity destruction clears the shared cache, where the fixture stored those files.
+
+The fixture now stores its four source files in private files and retains explicit cleanup.
+The first repaired class replay passed all five methods.
+The ordered comparison and feedback replay passed all seven methods.
+The current full run predates these fixture repairs and remains separate.
+Its theme editor case failed while checking whether blank-name Save retains the dialog.
+
+The complete device matrix remains open.
+
+
+
+### Theme editor immediate lookup
+
+PR #412 merged the comparison fixture repair at `2e401aed0` after CI run `53255649552` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+
+The latest full run failed the blank-name Save dialog assertion.
+The immediate lookup could exhaust its one-millisecond deadline before inspecting any window.
+The lookup now inspects windows at least once before checking its deadline.
+The repair preserves all owner, title, visibility, layout, and validation checks.
+The ordered color editor, editor body, and dialog group passed all nine methods.
+
+The repaired editor body class passed all three methods again.
+The full run predates this repair and remains separate.
+The complete device matrix remains open.
+
+
+
+### Updated full-run source
+
+PR #413 merged the immediate theme lookup repair at `5bfc15371` after CI run `53256510240` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+The updated API 36 full run includes the reader wait, comparison storage, and theme lookup repairs.
+The prerequisite replay passed OCR recognition, capture, and keyboard export.
+
+The earlier PR #410 full run continues separately with its original APKs.
+Both runs retain separate protocol logs and source identities.
+The complete device matrix remains open.
+
+
+
+### LAN destruction observation
+
+The updated full run failed the receiver-close assertion after activity destruction.
+Android sets isDestroyed before onDestroy publishes the receiver shutdown future.
+The test now observes destruction on the main thread before reading that future.
+The repair retains the real socket, dropped callback, terminal shutdown, and port-release assertions.
+The repaired API 31 class passed nine methods; its ordered activity and shutdown group passed twelve methods.
+Both active full runs predate this repair and remain separate.
+
+The earlier run also timed out during DjVu startup.
+Its protocol capture stopped updating after 974 completed methods, while TestRunner continued through later classes.
+The complete device matrix remains open.
+
+
+
+### LAN port-release observation
+
+PR #414 merged the destruction observer at `e80732357` after CI run `53263741618` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+The API 36 replay passed receiver closure but exposed immediate port-rebind failures.
+Diagnostics measured port availability zero and twelve milliseconds after initial bind failures.
+The port check now retries BindException for at most five seconds and retains its bind assertion.
+Three ordered API 36 activity and shutdown replays each passed twelve methods.
+
+The active full run predates both LAN observation repairs.
+Its translation feedback case also failed; the separate unchanged class replay passed all three methods.
+The complete device matrix remains open.
+
+
+
+### Translation feedback queue readiness
+
+PR #415 merged the port observer at `1fbad1dcd` after CI run `53267635009` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+The full run missed invalid-path feedback after observing the resource-loading message.
+A controlled queue diagnostic displayed invalid-path feedback after 7.895 seconds.
+The diagnostic establishes a possible queue delay, not the original failure's confirmed cause.
+The fixture now allows twelve seconds for the same feedback assertion.
+
+The repaired API 36 class passed three methods; the ordered predecessor group passed nine methods.
+The active full run predates this repair and both LAN observation repairs.
+The complete device matrix remains open.
+
+
+
+### Current merged verification source
+
+PR #416 merged the translation feedback wait at `70c2c8244` after CI run `53269817863` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+The current API 36 full run includes both LAN observation repairs and the translation feedback wait.
+The prerequisite group passed OCR recognition, capture, and keyboard export.
+The PR #413 full run continues separately on its original APKs.
+
+The PR #410 retry finished with sixteen failures, but its protocol capture remains incomplete.
+Combined protocol and same-process TestRunner records recover 1,207 outcomes with 1,181 passes and ten assumption skips.
+The runner lost its UI automation connection; the later failure evidence retains that environment limit.
+Separate DjVu, selection, library, and folder-picker replays passed their focused checks.
+The complete device matrix remains open.
+
+
+
+### Logcat synthetic row isolation
+
+The PR #416 full run failed while locating the synthetic row for its second popup.
+A controlled incoming burst moved the synthetic row offscreen before layout completed.
+Pausing display updates preserved the row during the same controlled burst.
+The fixture now pauses before row-menu checks and resumes before filter and parked-state checks.
+The final repaired API 31 class passed two methods; its ordered dialog and page group passed six methods.
+Both active full runs predate this fixture repair and remain separate.
+
+The PR #416 run passed all twelve LAN methods and all three translation feedback methods in suite order.
+The complete device matrix remains open.
+
+
+
+### Progress dialog Back-event timing
+
+PR #418 merged the Logcat row fixture repair at `ee310f7cc` after CI run `53279626867` passed.
+Its post-merge compliance command returned zero with six cached passing tests.
+The PR #413 full run completed 1,207 methods: 1,193 passed, four failed, and ten skipped.
+The progress diagnostic reproduced a second Back after 2.073 seconds, outside the two-second cancellation window.
+The fixture now sends both events within one main-thread callback and retains all cancellation assertions.
+Three API 31 class replays and one API 36 class replay each passed three methods.
+
+The active PR #416 full run predates this repair and the Logcat row repair.
+The complete device matrix remains open.
+
 
 ## 3. Repair order
 
@@ -321,13 +632,13 @@ Use the inventory in section 4 to retain coverage of every original failing clas
 ### F01. Foreground-service lifecycle and native writeback
 
 Priority: first.
-Classification: observed crash on both revisions; writeback acceptance remains incomplete.
+Classification: repaired lifecycle race; all four focused writeback cases now reach their save assertions.
 
-Inspect `app/src/main/java/io/github/abdurazaaqmohammed/util/misc/BackgroundOperationService.java:27–53`.
-Inspect `app/src/main/java/io/github/abdurazaaqmohammed/util/io/ProgressManager.java:1702–1715`.
+Read `app/src/main/java/io/github/abdurazaaqmohammed/util/misc/BackgroundOperationService.java`.
+Read `app/src/main/java/io/github/abdurazaaqmohammed/util/io/ProgressManager.java`.
 The service crash reports `ForegroundServiceDidNotStartInTimeException`.
 The service starts and stops through independent progress paths.
-Source comparison does not establish the precise race.
+The merged repair promotes the service during creation before idle shutdown can run.
 
 - Record service creation, promotion, stop requests, and operation lifetime.
 - Reproduce rapid completion and activity recreation without suppressing the crash.
